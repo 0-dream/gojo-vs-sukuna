@@ -1,17 +1,24 @@
 window.JJK = window.JJK || {};
 
 (function (JJK) {
+  const BRUSH = '"Ma Shan Zheng","STKaiti","KaiTi","FangSong",cursive';
+  const UIF = '"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif';
+
+  // Combined Keyboard + Multi-Touch Mobile Input Manager
   class InputManager {
     constructor() {
       this.down = new Set();
       this.justPressed = new Set();
+      // Virtual touch controls state (maps to 1P)
+      this.touchDown = new Set();
+      this.touchPressed = new Set();
+      this.activePointers = new Map(); // pointerId -> actionName
+
       window.addEventListener('keydown', (e) => {
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
           e.preventDefault();
         }
-        if (!this.down.has(e.code)) {
-          this.justPressed.add(e.code);
-        }
+        if (!this.down.has(e.code)) this.justPressed.add(e.code);
         this.down.add(e.code);
       });
       window.addEventListener('keyup', (e) => {
@@ -20,6 +27,64 @@ window.JJK = window.JJK || {};
       window.addEventListener('blur', () => {
         this.down.clear();
         this.justPressed.clear();
+        this.touchDown.clear();
+        this.touchPressed.clear();
+        this.activePointers.clear();
+      });
+
+      this.bindTouchPad();
+    }
+
+    bindTouchPad() {
+      const pad = document.getElementById('touch');
+      if (!pad) return;
+      const buttons = pad.querySelectorAll('button[data-k]');
+
+      const pressBtn = (btn, pid) => {
+        const k = btn.dataset.k;
+        btn.classList.add('dn');
+        this.activePointers.set(pid, { k, btn });
+        if (k === 'awaken') {
+          this.touchDown.add('attack');
+          this.touchDown.add('jump');
+          this.touchPressed.add('attack');
+          this.touchPressed.add('jump');
+        } else {
+          if (!this.touchDown.has(k)) this.touchPressed.add(k);
+          this.touchDown.add(k);
+        }
+      };
+
+      const releasePointer = (pid) => {
+        const rec = this.activePointers.get(pid);
+        if (!rec) return;
+        rec.btn.classList.remove('dn');
+        this.activePointers.delete(pid);
+        const k = rec.k;
+        if (k === 'awaken') {
+          this.touchDown.delete('attack');
+          this.touchDown.delete('jump');
+        } else {
+          // Only release if no other pointer holds same key
+          let stillHeld = false;
+          for (const v of this.activePointers.values()) {
+            if (v.k === k) stillHeld = true;
+          }
+          if (!stillHeld) this.touchDown.delete(k);
+        }
+      };
+
+      buttons.forEach((btn) => {
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+          pressBtn(btn, e.pointerId);
+        });
+        btn.addEventListener('pointerup', (e) => {
+          e.preventDefault();
+          releasePointer(e.pointerId);
+        });
+        btn.addEventListener('pointercancel', (e) => releasePointer(e.pointerId));
       });
     }
 
@@ -31,26 +96,57 @@ window.JJK = window.JJK || {};
       return codes.some((c) => this.justPressed.has(c));
     }
 
-    readPlayer(bindings) {
+    readPlayer(bindings, includeTouch) {
+      const td = includeTouch ? this.touchDown : null;
+      const tp = includeTouch ? this.touchPressed : null;
       return {
-        left: this.isDown(bindings.left),
-        right: this.isDown(bindings.right),
-        up: this.isDown(bindings.up),
-        down: this.isDown(bindings.down),
-        attackDown: this.isDown(bindings.attack),
-        jumpDown: this.isDown(bindings.jump),
-        attackPressed: this.wasPressed(bindings.attack),
-        jumpPressed: this.wasPressed(bindings.jump),
-        dashPressed: this.wasPressed(bindings.dash),
-        rangedPressed: this.wasPressed(bindings.ranged),
-        specialPressed: this.wasPressed(bindings.special),
-        ultPressed: this.wasPressed(bindings.ult),
+        left: this.isDown(bindings.left) || !!(td && td.has('left')),
+        right: this.isDown(bindings.right) || !!(td && td.has('right')),
+        up: this.isDown(bindings.up) || !!(td && td.has('up')),
+        down: this.isDown(bindings.down) || !!(td && td.has('down')),
+        attackDown: this.isDown(bindings.attack) || !!(td && td.has('attack')),
+        jumpDown: this.isDown(bindings.jump) || !!(td && td.has('jump')),
+        attackPressed: this.wasPressed(bindings.attack) || !!(tp && tp.has('attack')),
+        jumpPressed: this.wasPressed(bindings.jump) || !!(tp && tp.has('jump')),
+        dashPressed: this.wasPressed(bindings.dash) || !!(tp && tp.has('dash')),
+        rangedPressed: this.wasPressed(bindings.ranged) || !!(tp && tp.has('ranged')),
+        specialPressed: this.wasPressed(bindings.special) || !!(tp && tp.has('special')),
+        ultPressed: this.wasPressed(bindings.ult) || !!(tp && tp.has('ult')),
       };
     }
 
     endFrame() {
       this.justPressed.clear();
+      this.touchPressed.clear();
     }
+  }
+
+  // Canvas helpers matching tide-vs-forge crisp calligraphy & slanted bar aesthetics
+  function para(ctx, x, y, w, h, skew, col) {
+    if (w <= 0.4) return;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(x + skew, y);
+    ctx.lineTo(x + w + skew, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function txt(ctx, str, x, y, size, col, opt) {
+    const o = opt || {};
+    ctx.font = `${o.brush ? 400 : 900} ${size}px ${o.brush ? BRUSH : UIF}`;
+    ctx.textAlign = o.align || 'left';
+    ctx.textBaseline = o.base || 'alphabetic';
+    if (o.line !== 0) {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = o.lw || Math.max(3, size * 0.16);
+      ctx.strokeStyle = o.line || '#070b14';
+      ctx.strokeText(str, x, y);
+    }
+    ctx.fillStyle = col;
+    ctx.fillText(str, x, y);
   }
 
   class Game {
@@ -60,44 +156,61 @@ window.JJK = window.JJK || {};
       this.input = new InputManager();
       this.stage = new JJK.Stage();
       this.vfx = new JJK.VFXManager();
-      this.ai = new JJK.AIController('normal');
+      this.ai1 = new JJK.AIController('hard');
+      this.ai2 = new JJK.AIController('normal');
 
-      this.mode = 'cpu'; // cpu, pvp, training
+      this.mode = 'cpu'; // cpu, pvp, training, watch
       this.p1Char = 'gojo';
       this.difficulty = 'normal';
       this.previewForm2 = false;
 
-      // Screens: title -> select -> vs_splash -> battle -> result
-      this.screen = 'title';
-      this.uiTick = 0;
-      this.selectAnim = 0;
-      this.vsSplash = null;
-
+      // UI state: 'title' | 'select' | 'fight' | 'pause' | 'result'
+      this.ui = 'title';
       this.paused = false;
+      this.tickCount = 0;
+
+      // Opening Explosive Clash Sequence right on entry!
+      this.entryClash = null;
+
+      // Match flow
       this.roundNumber = 1;
-      this.roundPhase = 'intro';
+      this.roundPhase = 'fight';
       this.phaseTimer = 0;
       this.roundTimer = JJK.ROUND_TIME;
       this.timerFrames = 0;
+      this.roundWinner = null;
+      this.timeup = false;
 
+      // Camera, Dynamic Zoom & KO Slow-Motion
       this.camX = (JJK.STAGE_W - JJK.GAME_W) / 2;
+      this.camOff = 0;
+      this.zoom = 1;
+      this.zoomX = JJK.GAME_W / 2;
+      this.zoomY = 300;
       this.shakeMag = 0;
       this.hitstop = 0;
+      this.slowTimer = 0;
+
+      // Cut-in & Domain & Side Toasts
       this.cutin = null;
       this.domain = null;
+      this.toasts = [];
+
+      // Juicy HP Bar Drain State & Shatter Particles!
+      this.hpFX = {
+        1: { lag: 1000, flash: 0, shake: 0 },
+        2: { lag: 1000, flash: 0, shake: 0 },
+      };
+      this.hudSparks = [];
 
       this.p1 = null;
       this.p2 = null;
 
-      this.p1LagHp = 1000;
-      this.p2LagHp = 1000;
-      this.p1PortraitForm = null;
-      this.p2PortraitForm = null;
-
       this.cacheDOM();
       JJK.Sprites.init();
       this.bindUI();
-      this.syncSelectUI();
+      this.startTitleAttractClash();
+
       this.lastTime = performance.now();
       this.accum = 0;
       requestAnimationFrame((t) => this.loop(t));
@@ -105,356 +218,279 @@ window.JJK = window.JJK || {};
 
     cacheDOM() {
       this.el = {
-        hud: document.getElementById('battle-hud'),
-        title: document.getElementById('title-screen'),
-        select: document.getElementById('select-screen'),
-        result: document.getElementById('result-screen'),
-        movelist: document.getElementById('movelist-modal'),
-        btnPause: document.getElementById('btn-pause'),
-        diffCard: document.getElementById('diff-card'),
-        selectModeTag: document.getElementById('select-mode-tag'),
-        btnFormPreview: document.getElementById('btn-toggle-form-preview'),
+        title: document.getElementById('title'),
+        select: document.getElementById('select'),
+        pause: document.getElementById('pause'),
+        result: document.getElementById('result'),
+        pauseBtn: document.getElementById('pauseBtn'),
+        touchAwaken: document.getElementById('touch-awaken'),
 
-        selP1Name: document.getElementById('sel-p1-name'),
-        selP1Form: document.getElementById('sel-p1-form'),
-        selP1Skills: document.getElementById('sel-p1-skills'),
-        selP2Slot: document.getElementById('sel-p2-slot'),
-        selP2Name: document.getElementById('sel-p2-name'),
-        selP2Form: document.getElementById('sel-p2-form'),
-        selP2Skills: document.getElementById('sel-p2-skills'),
-        tileGojoImg: document.getElementById('tile-gojo-img'),
-        tileSukunaImg: document.getElementById('tile-sukuna-img'),
+        btnFormPreview: document.getElementById('btn-form-preview'),
+        cardGojoImg: document.getElementById('card-gojo-img'),
+        cardSukunaImg: document.getElementById('card-sukuna-img'),
+        cardGojoName: document.getElementById('card-gojo-name'),
+        cardSukunaName: document.getElementById('card-sukuna-name'),
+        cardGojoSub: document.getElementById('card-gojo-sub'),
+        cardSukunaSub: document.getElementById('card-sukuna-sub'),
+        pickInfo: document.getElementById('pickInfo'),
+        levels: document.getElementById('levels'),
 
-        p1Portrait: document.getElementById('p1-portrait'),
-        p2Portrait: document.getElementById('p2-portrait'),
-        p1Name: document.getElementById('p1-name'),
-        p2Name: document.getElementById('p2-name'),
-        p2Badge: document.getElementById('p2-badge'),
-        p1Rounds: document.getElementById('p1-rounds'),
-        p2Rounds: document.getElementById('p2-rounds'),
-        p1HpFill: document.getElementById('p1-hp-fill'),
-        p1HpLag: document.getElementById('p1-hp-lag'),
-        p1HpText: document.getElementById('p1-hp-text'),
-        p2HpFill: document.getElementById('p2-hp-fill'),
-        p2HpLag: document.getElementById('p2-hp-lag'),
-        p2HpText: document.getElementById('p2-hp-text'),
-        p1Guard: document.getElementById('p1-guard-fill'),
-        p2Guard: document.getElementById('p2-guard-fill'),
-        timer: document.getElementById('hud-timer'),
-        roundLabel: document.getElementById('hud-round-label'),
-
-        p1Combo: document.getElementById('p1-combo'),
-        p2Combo: document.getElementById('p2-combo'),
-
-        domainBanner: document.getElementById('domain-banner'),
-        domainBannerText: document.getElementById('domain-banner-text'),
-        domainTimerFill: document.getElementById('domain-timer-fill'),
-
-        announceBanner: document.getElementById('announce-banner'),
-        announceMain: document.getElementById('announce-main'),
-        announceSub: document.getElementById('announce-sub'),
-
-        p1QiLv: document.getElementById('p1-qi-lv'),
-        p2QiLv: document.getElementById('p2-qi-lv'),
-        p1TransformHint: document.getElementById('p1-transform-hint'),
-        p2TransformHint: document.getElementById('p2-transform-hint'),
-        p1QiSegs: [0, 1, 2].map((i) => document.getElementById(`p1-qi-${i}`)),
-        p2QiSegs: [0, 1, 2].map((i) => document.getElementById(`p2-qi-${i}`)),
-        p1CdU: document.getElementById('p1-cd-u'),
-        p1CdI: document.getElementById('p1-cd-i'),
-        p1CdO: document.getElementById('p1-cd-o'),
-        p2CdU: document.getElementById('p2-cd-u'),
-        p2CdI: document.getElementById('p2-cd-i'),
-        p2CdO: document.getElementById('p2-cd-o'),
-
-        resultTitle: document.getElementById('result-title'),
-        resultQuote: document.getElementById('result-quote'),
+        rArt: document.getElementById('rArt'),
+        rTitle: document.getElementById('rTitle'),
+        rSub: document.getElementById('rSub'),
       };
     }
 
+    setUI(name) {
+      this.ui = name;
+      document.body.dataset.ui = name;
+      ['title', 'select', 'pause', 'result'].forEach((k) => {
+        this.el[k].classList.toggle('on', k === name);
+      });
+    }
+
     bindUI() {
-      // Title Menu Blades -> Open BVN Character Select or Move List!
-      document.querySelectorAll('#title-menu .bvn-blade').forEach((btn) => {
+      // Title Menu
+      document.querySelectorAll('#title-menu button').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const act = btn.dataset.action;
-          if (act === 'moves') {
-            this.toggleMoveList();
-            return;
-          }
-          this.mode = act;
-          this.showSelectScreen();
+          this.mode = btn.dataset.mode;
+          this.openSelect();
         });
       });
 
-      document.getElementById('btn-select-back').addEventListener('click', () => this.showTitle());
+      // Character Select Cards
+      document.querySelectorAll('#char-group .card').forEach((card) => {
+        card.addEventListener('click', () => {
+          this.p1Char = card.dataset.char;
+          this.syncSelect();
+        });
+      });
 
-      // Toggle Form 1 <-> Form 2 Live Preview on Character Select!
       this.el.btnFormPreview.addEventListener('click', () => {
         this.previewForm2 = !this.previewForm2;
-        this.selectAnim = 0;
-        this.syncSelectUI();
+        this.syncSelect();
       });
 
-      // Roster Tile Click
-      document.querySelectorAll('#char-group .roster-tile').forEach((tile) => {
-        tile.addEventListener('click', () => {
-          this.p1Char = tile.dataset.char;
-          this.selectAnim = 0;
-          this.syncSelectUI();
-        });
-      });
-
-      // Difficulty Blades
-      document.querySelectorAll('#diff-group .diff-btn').forEach((btn) => {
+      // Difficulty
+      document.querySelectorAll('#levels button').forEach((btn) => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('#diff-group .diff-btn').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
           this.difficulty = btn.dataset.diff;
-          this.ai.setDifficulty(this.difficulty);
+          this.ai2.setDifficulty(this.difficulty);
+          this.syncSelect();
         });
       });
 
-      // FIGHT! -> Launches BVN Pre-Fight VS Clash Splash -> Battle!
-      document.getElementById('btn-start-game').addEventListener('click', () => this.launchVSSplash());
-      document.getElementById('btn-rematch').addEventListener('click', () => this.launchVSSplash());
-      document.getElementById('btn-back-menu').addEventListener('click', () => this.showTitle());
+      document.getElementById('go').addEventListener('click', () => this.startMatch());
+      document.getElementById('back').addEventListener('click', () => this.returnToTitle());
 
-      document.getElementById('btn-movelist').addEventListener('click', () => this.toggleMoveList());
-      document.getElementById('btn-close-moves').addEventListener('click', () => {
-        this.el.movelist.classList.add('hidden');
-        this.paused = false;
-      });
-      this.el.btnPause.addEventListener('click', () => this.showTitle());
-
-      window.addEventListener('keydown', (e) => {
-        if (e.code === 'KeyH') {
-          this.toggleMoveList();
-        } else if (e.code === 'KeyR' && this.screen === 'battle' && this.mode === 'training') {
+      // Pause / Result
+      this.el.pauseBtn.addEventListener('click', () => this.togglePause());
+      document.getElementById('resume').addEventListener('click', () => this.togglePause());
+      document.getElementById('btn-reset-form').addEventListener('click', () => {
+        if (this.p1 && this.p2) {
           this.p1.transformed = false;
           this.p2.transformed = false;
-          this.refreshFighterMeta(this.p1);
-          this.refreshFighterMeta(this.p2);
-          this.vfx.addFloatText(this.p1.x, this.p1.y - 135, '重置为一形态', '#cbd5e1', 16);
-        } else if (e.code === 'Escape') {
-          if (!this.el.movelist.classList.contains('hidden')) {
-            this.el.movelist.classList.add('hidden');
-            this.paused = false;
-          } else if (this.screen === 'select') {
-            this.showTitle();
-          } else if (this.screen === 'battle' || this.screen === 'vs_splash' || this.screen === 'result') {
-            this.showTitle();
+          this.addToast(this.p1, '重置一形态');
+        }
+        this.togglePause();
+      });
+      document.getElementById('again').addEventListener('click', () => this.startMatch());
+      document.querySelectorAll('[data-quit]').forEach((btn) => {
+        btn.addEventListener('click', () => this.returnToTitle());
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Escape' || e.code === 'KeyH') {
+          if (this.ui === 'fight' || this.ui === 'pause') {
+            this.togglePause();
+          } else if (this.ui === 'select') {
+            this.returnToTitle();
           }
+        } else if (e.code === 'KeyR' && this.ui === 'fight' && this.mode === 'training') {
+          this.p1.transformed = false;
+          this.p2.transformed = false;
+          this.addToast(this.p1, '重置一形态');
         }
       });
     }
 
-    toggleMoveList() {
-      const wasHidden = this.el.movelist.classList.contains('hidden');
-      this.el.movelist.classList.toggle('hidden', !wasHidden);
-      if (this.screen === 'battle') this.paused = wasHidden;
-    }
-
-    syncSelectUI() {
+    syncSelect() {
       const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
-      const c1 = JJK.ROSTER[this.p1Char];
-      const c2 = JJK.ROSTER[p2Char];
+      const f2 = this.previewForm2;
+      const suffix = f2 ? 'awakened' : 'base';
 
-      const modeNames = {
-        cpu: '单人对战 · VS COM',
-        pvp: '双人同屏 · VS 2P',
-        training: '无限训练 · TRAINING (无限咒力)',
-      };
-      this.el.selectModeTag.textContent = modeNames[this.mode] || modeNames.cpu;
-      this.el.diffCard.classList.toggle('hidden', this.mode !== 'cpu');
+      this.el.btnFormPreview.classList.toggle('active', f2);
+      this.el.btnFormPreview.textContent = f2 ? '当前预览：二段真身' : '预览二段真身';
 
-      this.el.btnFormPreview.classList.toggle('active', this.previewForm2);
-      this.el.btnFormPreview.textContent = this.previewForm2 ? '⚡ 当前预览：二段觉醒' : '⚡ 预览二段形态';
+      this.el.cardGojoImg.src = `assets/portraits/gojo_${suffix}_bust.png`;
+      this.el.cardSukunaImg.src = `assets/portraits/sukuna_${suffix}_bust.png`;
+      this.el.cardGojoName.textContent = f2 ? '五条悟·六眼' : '五条悟';
+      this.el.cardSukunaName.textContent = f2 ? '宿傩·四手真身' : '两面宿傩';
+      this.el.cardGojoSub.textContent = f2 ? '摘眼罩 · 最大苍 / 回旋赫 / 反转自愈 / 无限制茈' : '现代最强 · 苍 / 赫 / 虚式茈 / 无量空处';
+      this.el.cardSukunaSub.textContent = f2 ? '平安真身 · 咏唱解 / 神武解天雷 / 四手捌 / 世界斩' : '诅咒之王 · 解 / 捌 / 灶开 / 伏魔御厨子';
 
-      // Swap tile avatars cleanly when previewing Form 2!
-      const suffix = this.previewForm2 ? 'awakened' : 'base';
-      this.el.tileGojoImg.src = `assets/portraits/gojo_${suffix}_hud.png`;
-      this.el.tileSukunaImg.src = `assets/portraits/sukuna_${suffix}_hud.png`;
-
-      document.querySelectorAll('#char-group .roster-tile').forEach((tile) => {
-        const id = tile.dataset.char;
-        tile.classList.toggle('active', id === this.p1Char);
-        tile.classList.toggle('rival', id === p2Char);
-        tile.querySelector('.c-p2').textContent = this.mode === 'pvp' ? '2P' : (this.mode === 'training' ? '木桩' : 'CPU');
+      document.querySelectorAll('#char-group .card').forEach((c) => {
+        c.setAttribute('aria-pressed', String(c.dataset.char === this.p1Char));
+      });
+      document.querySelectorAll('#levels button').forEach((b) => {
+        b.setAttribute('aria-pressed', String(b.dataset.diff === this.difficulty));
       });
 
-      this.el.selP1Name.textContent = this.previewForm2 ? c1.awakenedName : c1.name;
-      this.el.selP1Name.className = `plate-name ${this.p1Char === 'gojo' ? 'gojo-txt' : 'sukuna-txt'}`;
-      this.el.selP1Form.textContent = this.p1Char === 'gojo'
-        ? (this.previewForm2 ? '二段形态：摘下眼罩 · 新宿六眼全开' : '一段：高专黑眼罩 ⇄ 满气 J+K 六眼解放')
-        : (this.previewForm2 ? '二段形态：平安京四手双面真身' : '一段：受肉和服 ⇄ 满气 J+K 四手真身');
-      this.el.selP1Skills.textContent = this.p1Char === 'gojo'
-        ? '苍 · 赫 · 反转自愈 · 无限制茈 · 无量空处'
-        : '解 · 捌 · 神武解天雷 · 伏魔御厨子 · 世界斩';
-
-      this.el.selP2Slot.textContent = this.mode === 'pvp' ? '2P PLAYER' : (this.mode === 'training' ? 'TRAINING DUMMY' : 'CPU RIVAL');
-      this.el.selP2Name.textContent = this.previewForm2 ? c2.awakenedName : c2.name;
-      this.el.selP2Name.className = `plate-name ${p2Char === 'gojo' ? 'gojo-txt' : 'sukuna-txt'}`;
-      this.el.selP2Form.textContent = p2Char === 'gojo'
-        ? (this.previewForm2 ? '二段形态：摘下眼罩 · 新宿六眼全开' : '一段：高专黑眼罩 ⇄ 满气 J+K 六眼解放')
-        : (this.previewForm2 ? '二段形态：平安京四手双面真身' : '一段：受肉和服 ⇄ 满气 J+K 四手真身');
-      this.el.selP2Skills.textContent = p2Char === 'gojo'
-        ? '苍 · 赫 · 反转自愈 · 无限制茈 · 无量空处'
-        : '解 · 捌 · 神武解天雷 · 伏魔御厨子 · 世界斩';
+      this.el.levels.hidden = this.mode !== 'cpu';
+      const mText = this.mode === 'cpu' ? '单人对战电脑' : (this.mode === 'pvp' ? '同屏双人对战' : '无限咒力训练场');
+      const n1 = JJK.ROSTER[this.p1Char].name;
+      const n2 = JJK.ROSTER[p2Char].name;
+      this.el.pickInfo.textContent = `${mText}\n1P：${n1}\n对手：${n2}\n\n满 3 格咒力同时按 J+K 即可觉醒二段形态。`;
     }
 
-    showTitle() {
-      this.screen = 'title';
+    openSelect() {
+      this.setUI('select');
+      this.syncSelect();
+    }
+
+    togglePause() {
+      if (this.ui === 'fight') {
+        this.paused = true;
+        this.setUI('pause');
+      } else if (this.ui === 'pause') {
+        this.paused = false;
+        this.setUI('fight');
+      }
+    }
+
+    returnToTitle() {
       this.paused = false;
+      this.startTitleAttractClash();
+    }
+
+    // ==================== EXPLOSIVE OPENING CLASH + LIVE AI DEMO ON TITLE ====================
+    startTitleAttractClash() {
+      this.mode = 'watch';
+      this.paused = false;
+      this.vfx.clear();
       this.domain = null;
       this.cutin = null;
-      this.vsSplash = null;
-      this.uiTick = 0;
-      this.el.title.classList.remove('hidden');
-      this.el.select.classList.add('hidden');
-      this.el.hud.classList.add('hidden');
-      this.el.result.classList.add('hidden');
-      this.el.movelist.classList.add('hidden');
-      this.el.btnPause.classList.add('hidden');
-    }
+      this.toasts = [];
+      this.hudSparks = [];
+      this.hitstop = 0;
+      this.slowTimer = 0;
+      this.zoom = 1.12;
 
-    showSelectScreen() {
-      this.screen = 'select';
-      this.selectAnim = 0;
-      this.syncSelectUI();
-      this.el.title.classList.add('hidden');
-      this.el.select.classList.remove('hidden');
-      this.el.hud.classList.add('hidden');
-      this.el.result.classList.add('hidden');
-      this.el.btnPause.classList.add('hidden');
-    }
+      // Position fighters right of center so left 30% frames clean brush title & menu!
+      const cx = JJK.STAGE_W * 0.5 + 115;
+      this.p1 = new JJK.Fighter(1, 'gojo', cx - 280, 1);
+      this.p2 = new JJK.Fighter(2, 'sukuna', cx + 280, -1);
+      // Showcase iconic awakened forms or base forms clashing!
+      this.p1.transformed = true;
+      this.p2.transformed = true;
+      this.p1.qi = 200;
+      this.p2.qi = 200;
+      this.roundPhase = 'fight';
+      this.camOff = -125; // Shifts live battle smoothly into right 68% of the screen!
+      this.camX = Math.max(0, Math.min(JJK.STAGE_W - JJK.GAME_W, cx - JJK.GAME_W * 0.5 - this.camOff));
 
-    launchVSSplash() {
-      // Dramatic ~1.35s 4399 BVN Pre-Fight VS Clash Splash before Round 1!
-      const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
-      this.screen = 'vs_splash';
-      this.vsSplash = {
-        p1Char: this.p1Char,
-        p2Char,
-        timer: 84,
-        maxTimer: 84,
+      // Explosive opening clash sequence (frames 0..42): Dash in -> Massive Blue x Red Clash Shockwave!
+      this.entryClash = {
+        timer: 0,
+        cx,
+        collided: false,
       };
-      this.el.title.classList.add('hidden');
-      this.el.select.classList.add('hidden');
-      this.el.result.classList.add('hidden');
-      this.el.movelist.classList.add('hidden');
-      this.el.hud.classList.add('hidden');
-      this.el.btnPause.classList.remove('hidden');
+
+      this.setUI('title');
     }
 
     startMatch() {
       const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
-      this.ai.setDifficulty(this.difficulty);
+      this.ai2.setDifficulty(this.difficulty);
       this.p1 = new JJK.Fighter(1, this.p1Char, JJK.STAGE_W / 2 - 220, 1);
       this.p2 = new JJK.Fighter(2, p2Char, JJK.STAGE_W / 2 + 220, -1);
       this.p1.qi = this.mode === 'training' ? JJK.MAX_QI : 100;
       this.p2.qi = this.mode === 'training' ? JJK.MAX_QI : 100;
       this.roundNumber = 1;
-
-      this.screen = 'battle';
+      this.camOff = 0;
+      this.entryClash = null;
       this.paused = false;
-      this.el.title.classList.add('hidden');
-      this.el.select.classList.add('hidden');
-      this.el.result.classList.add('hidden');
-      this.el.movelist.classList.add('hidden');
-      this.el.hud.classList.remove('hidden');
-      this.el.btnPause.classList.remove('hidden');
 
-      this.setupHUDMeta();
+      this.setUI('fight');
       this.startRound();
-    }
-
-    refreshFighterMeta(f) {
-      const moves = f.getMoveLabels();
-      if (f.slot === 1) {
-        this.el.p1Name.textContent = f.getDisplayName();
-        this.el.p1CdU.textContent = moves.uLabel;
-        this.el.p1CdI.textContent = moves.iLabel;
-        this.el.p1CdO.textContent = moves.oLabel;
-        this.drawHUDPortrait(this.el.p1Portrait, f.charId, f.transformed);
-        this.p1PortraitForm = f.transformed;
-      } else {
-        this.el.p2Name.textContent = f.getDisplayName();
-        this.el.p2CdU.textContent = moves.uLabel;
-        this.el.p2CdI.textContent = moves.iLabel;
-        this.el.p2CdO.textContent = moves.oLabel;
-        this.drawHUDPortrait(this.el.p2Portrait, f.charId, f.transformed);
-        this.p2PortraitForm = f.transformed;
-      }
-    }
-
-    setupHUDMeta() {
-      this.el.p2Badge.textContent = this.mode === 'pvp' ? '2P' : (this.mode === 'training' ? '木桩' : 'CPU');
-      this.refreshFighterMeta(this.p1);
-      this.refreshFighterMeta(this.p2);
-    }
-
-    drawHUDPortrait(canvas, charId, transformed) {
-      const ctx = canvas.getContext('2d');
-      const img = JJK.Sprites.getPortrait(charId, transformed);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (JJK.Sprites.isReady(img)) {
-        ctx.imageSmoothingEnabled = true;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      } else {
-        // Retry once loaded
-        img.addEventListener('load', () => {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        }, { once: true });
-      }
     }
 
     startRound() {
       this.vfx.clear();
       this.domain = null;
       this.cutin = null;
+      this.toasts = [];
+      this.hudSparks = [];
       this.hitstop = 0;
+      this.slowTimer = 0;
       this.shakeMag = 0;
+      this.zoom = 1;
+      this.roundWinner = null;
+      this.timeup = false;
 
-      this.p1.resetForRound(JJK.STAGE_W / 2 - 210, 1);
-      this.p2.resetForRound(JJK.STAGE_W / 2 + 210, -1);
+      this.p1.resetForRound(JJK.STAGE_W / 2 - 200, 1);
+      this.p2.resetForRound(JJK.STAGE_W / 2 + 200, -1);
       if (this.mode === 'training') {
         this.p1.qi = JJK.MAX_QI;
         this.p2.qi = JJK.MAX_QI;
       }
-      this.refreshFighterMeta(this.p1);
-      this.refreshFighterMeta(this.p2);
-      this.p1LagHp = this.p1.maxHp;
-      this.p2LagHp = this.p2.maxHp;
+      this.hpFX[1] = { lag: this.p1.maxHp, flash: 0, shake: 0 };
+      this.hpFX[2] = { lag: this.p2.maxHp, flash: 0, shake: 0 };
 
       this.roundTimer = JJK.ROUND_TIME;
       this.timerFrames = 0;
-      this.roundPhase = 'intro';
-      this.phaseTimer = 72;
-
-      this.el.roundLabel.textContent = this.mode === 'training' ? 'TRAINING' : `ROUND ${this.roundNumber}`;
-      this.showAnnouncement(
-        this.mode === 'training' ? 'TRAINING' : `ROUND ${this.roundNumber}`,
-        this.mode === 'training' ? '按 J+K 变身二段 · 按 R 重置形态' : '新宿人外魔境决战'
-      );
-      this.updateHUD();
+      this.roundPhase = this.mode === 'training' ? 'fight' : 'intro';
+      this.phaseTimer = 0;
     }
 
-    showAnnouncement(main, sub) {
-      this.el.announceMain.textContent = main;
-      this.el.announceSub.textContent = sub || '';
-      this.el.announceBanner.classList.remove('hidden');
-    }
-
-    hideAnnouncement() {
-      this.el.announceBanner.classList.add('hidden');
-    }
+    // Compatible hook for fighter.js
+    refreshFighterMeta() {}
 
     addShake(amount) {
       this.shakeMag = Math.max(this.shakeMag, amount);
     }
 
+    addToast(fighter, text) {
+      if (this.ui !== 'fight') return;
+      this.toasts = this.toasts.filter((t) => t.fighter !== fighter);
+      this.toasts.push({ fighter, text, t: 0 });
+    }
+
+    // ==================== JUICY HP BAR DRAIN VFX ENGINE ====================
+    onHPDrain(victim, dmg, heavy, blackFlash) {
+      if (this.ui !== 'fight') return;
+      const fx = this.hpFX[victim.slot];
+      if (!fx) return;
+      fx.flash = blackFlash ? 14 : (heavy ? 10 : 6);
+      fx.shake = Math.min(10, fx.shake + (blackFlash ? 9 : (heavy ? 6 : 3.2)));
+
+      // Spawn shatter sparks bursting directly off the receding HP bar tip!
+      const BX = 108;
+      const BW = 316;
+      const pct = Math.max(0, victim.hp / victim.maxHp);
+      const localTipX = BX + 4 + (BW - 4) * (1 - pct);
+      const screenX = victim.slot === 1 ? localTipX : (JJK.GAME_W - localTipX);
+      const screenY = 34;
+      const count = blackFlash ? 18 : (heavy ? 12 : 6);
+      const col = blackFlash ? '#ff1e42' : (victim.slot === 1 ? '#52d1ff' : '#ff4769');
+
+      for (let i = 0; i < count; i++) {
+        const dir = victim.slot === 1 ? -1 : 1;
+        this.hudSparks.push({
+          x: screenX + (Math.random() - 0.5) * 10,
+          y: screenY + (Math.random() - 0.5) * 16,
+          vx: dir * (1.8 + Math.random() * 5.2) + (Math.random() - 0.5) * 2.5,
+          vy: -2.5 - Math.random() * 4.5,
+          size: 3 + Math.random() * (heavy ? 4 : 2.5),
+          color: i % 2 === 0 ? '#fff9e6' : col,
+          life: 16 + Math.floor(Math.random() * 14),
+          maxLife: 30,
+        });
+      }
+    }
+
     triggerCutin(fighter, title, subtitle, isTransform) {
+      if (this.mode === 'watch') return; // Keep title background nonstop fluid!
       this.cutin = {
         fighter,
         charId: fighter.charId,
@@ -462,17 +498,17 @@ window.JJK = window.JJK || {};
         isTransform: !!isTransform,
         title,
         subtitle,
-        timer: isTransform ? 50 : 44,
-        maxTimer: isTransform ? 50 : 44,
+        t: 0,
+        dur: isTransform ? 46 : 40,
       };
-      this.vfx.flash(fighter.cfg.themeColor, 0.55);
+      this.vfx.flash(fighter.cfg.themeColor, 0.5);
     }
 
     activateDomain(type, owner, isFull) {
       const wasEnemyDomain = this.domain && this.domain.owner !== owner;
       const duration = type === 'void'
-        ? (isFull ? 350 : 185)
-        : (isFull ? 410 : 340);
+        ? (isFull ? 340 : 180)
+        : (isFull ? 400 : 330);
       this.domain = {
         type,
         owner,
@@ -483,26 +519,11 @@ window.JJK = window.JJK || {};
       };
       this.addShake(16);
       this.vfx.flash(type === 'void' ? '#38bdf8' : '#dc2626', 0.72);
-      if (wasEnemyDomain) {
-        this.vfx.addFloatText(owner.x, owner.y - 148, '领域压制 !!', '#fde047', 26);
-      }
-      this.el.domainBanner.classList.remove('hidden');
-      if (type === 'void') {
-        this.el.domainBannerText.textContent = isFull
-          ? '完全领域展开 · 无量空处 (UNLIMITED VOID)'
-          : '0.2秒领域 · 无量空处';
-      } else {
-        this.el.domainBannerText.textContent = isFull
-          ? '真·领域展开 · 伏魔御厨子 (HEIAN SHRINE)'
-          : '领域展开 · 伏魔御厨子 (MALEVOLENT SHRINE)';
-      }
+      if (wasEnemyDomain) this.addToast(owner, '领域压制');
     }
 
     updateDomain() {
-      if (!this.domain) {
-        this.el.domainBanner.classList.add('hidden');
-        return;
-      }
+      if (!this.domain) return;
       this.domain.timer--;
       this.domain.tick++;
       const foe = this.domain.owner === this.p1 ? this.p2 : this.p1;
@@ -551,143 +572,239 @@ window.JJK = window.JJK || {};
           }, this);
         }
         if (this.domain.isFull && this.domain.timer === 18 && foe.state !== 'ko') {
-          this.vfx.addFloatText(this.domain.owner.x, this.domain.owner.y - 140, '终焉·灶「开」!!', '#f97316', 26);
+          this.addToast(this.domain.owner, '终焉·灶「开」');
           this.vfx.spawnFugaPillar(this.domain.owner, foe.x, this.domain.owner.facing, this, true);
         }
       }
 
-      const pct = Math.max(0, (this.domain.timer / this.domain.maxTimer) * 100);
-      this.el.domainTimerFill.style.width = `${pct}%`;
-
       if (this.domain.timer <= 0 || this.roundPhase !== 'fight') {
         this.domain = null;
-        this.el.domainBanner.classList.add('hidden');
       }
     }
 
     onFighterKO(loser, winner) {
-      if (this.mode === 'training') {
+      if (this.mode === 'training' || this.mode === 'watch') {
         loser.hp = loser.maxHp;
         loser.state = 'hitstun';
-        loser.stateTimer = 20;
+        loser.stateTimer = 22;
         return;
       }
       if (this.roundPhase !== 'fight') return;
       this.roundPhase = 'ko';
-      this.phaseTimer = 115;
-      this.hitstop = 18;
+      this.phaseTimer = 0;
+      this.slowTimer = 64; // Epic 1/3-speed KO slow-motion!
+      this.hitstop = 14;
       this.addShake(16);
-      this.vfx.flash('#ffffff', 0.65);
-
-      const champ = winner || (loser === this.p1 ? this.p2 : this.p1);
-      champ.roundsWon++;
-      if (champ.state !== 'ko') champ.state = 'win';
-
-      this.showAnnouncement('K.O.!!', `${champ.getDisplayName()} 胜出!`);
-      this.updateHUD();
+      this.vfx.flash('#fff4dc', 0.72);
+      this.roundWinner = winner || (loser === this.p1 ? this.p2 : this.p1);
     }
 
     finishRoundByTimeout() {
       if (this.roundPhase !== 'fight') return;
       this.roundPhase = 'ko';
-      this.phaseTimer = 110;
-      const winner = this.p1.hp >= this.p2.hp ? this.p1 : this.p2;
-      winner.roundsWon++;
-      winner.state = 'win';
-      this.showAnnouncement('TIME UP!', `${winner.getDisplayName()} 判定胜出!`);
-      this.updateHUD();
+      this.phaseTimer = 0;
+      this.timeup = true;
+      this.roundWinner = this.p1.hp >= this.p2.hp ? this.p1 : this.p2;
+    }
+
+    stepEntryClash() {
+      const c = this.entryClash;
+      c.timer++;
+      const p1 = this.p1;
+      const p2 = this.p2;
+      const s1 = JJK.Sprites.getSpriteSheet(p1.charId, p1.transformed);
+      const s2 = JJK.Sprites.getSpriteSheet(p2.charId, p2.transformed);
+
+      if (c.timer < 14) {
+        // High-speed converging rush with afterimage trails!
+        p1.state = 'dash';
+        p2.state = 'dash';
+        p1.x += 18;
+        p2.x -= 18;
+        if (c.timer % 2 === 0) {
+          this.vfx.addAfterimage(s1, 1, p1.x, p1.y, 1, '#52d1ff', p1.getSpriteScale());
+          this.vfx.addAfterimage(s2, 1, p2.x, p2.y, -1, '#ff4769', p2.getSpriteScale());
+        }
+        this.zoom += (1.16 - this.zoom) * 0.14;
+        this.zoomX = c.cx - this.camX;
+        this.zoomY = JJK.GROUND_Y - 78;
+      } else if (!c.collided) {
+        // MASSIVE EXPLOSIVE ENTRY CLASH IMPACT!!
+        c.collided = true;
+        const mx = (p1.x + p2.x) * 0.5;
+        const my = JJK.GROUND_Y - 76;
+        p1.state = 'attack';
+        p1.currentMoveKey = 'j3';
+        p2.state = 'attack';
+        p2.currentMoveKey = 'j3';
+        this.hitstop = 14;
+        this.addShake(20);
+        this.vfx.flash('#ffffff', 0.85);
+        this.vfx.addRing(mx, my, 240, '#52d1ff', 10, 26);
+        this.vfx.addRing(mx, my, 195, '#ff4769', 9, 24);
+        this.vfx.addRing(mx, my, 130, '#fef08a', 6, 18);
+        for (let i = 0; i < 10; i++) {
+          const ang = (Math.PI * 2 * i) / 10;
+          const col = i % 2 === 0 ? '#52d1ff' : '#ff4769';
+          this.vfx.addLightningBolt(mx, my, mx + Math.cos(ang) * 230, my + Math.sin(ang) * 190, col, '#ffffff', 8, 22, 34);
+        }
+        this.vfx.spawnHitSparks(mx, my, '#fef08a', 34, true);
+        p1.vx = -11.5;
+        p2.vx = 11.5;
+      } else if (c.timer < 38) {
+        // Dramatic recoil separation after clash!
+        p1.x += p1.vx;
+        p2.x += p2.vx;
+        p1.vx *= 0.86;
+        p2.vx *= 0.86;
+        this.zoom += (1.0 - this.zoom) * 0.1;
+      } else {
+        // Transition seamlessly into nonstop live AI demo battle!
+        p1.state = 'idle';
+        p2.state = 'idle';
+        p1.currentMoveKey = null;
+        p2.currentMoveKey = null;
+        this.entryClash = null;
+      }
+      this.vfx.update([p1, p2], this);
     }
 
     step() {
-      this.uiTick++;
+      this.tickCount++;
       this.stage.update();
 
-      if (this.screen === 'select') {
-        this.selectAnim++;
+      if (this.paused || this.ui === 'select' || this.ui === 'result') {
         this.input.endFrame();
         return;
       }
 
-      if (this.screen === 'vs_splash' && this.vsSplash) {
-        this.vsSplash.timer--;
-        if (this.vsSplash.timer <= 0) {
-          this.vsSplash = null;
-          this.startMatch();
+      // HUD shatter sparks update
+      for (let i = this.hudSparks.length - 1; i >= 0; i--) {
+        const sp = this.hudSparks[i];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.vy += 0.28;
+        sp.life--;
+        if (sp.life <= 0) this.hudSparks.splice(i, 1);
+      }
+
+      for (const t of this.toasts) t.t++;
+      this.toasts = this.toasts.filter((t) => t.t < 68);
+
+      // Update HP bar shake/flash & smart combo lag drain (holds during active hitstun!)
+      if (this.p1 && this.p2) {
+        [this.p1, this.p2].forEach((f) => {
+          const fx = this.hpFX[f.slot];
+          if (fx.flash > 0) fx.flash--;
+          if (fx.shake > 0.15) fx.shake *= 0.82;
+          else fx.shake = 0;
+          const inHit = f.state === 'hitstun' || f.state === 'domainStun';
+          const rate = inHit ? 0.012 : 0.10;
+          fx.lag += (f.hp - fx.lag) * rate;
+          if (Math.abs(fx.lag - f.hp) < 0.8) fx.lag = f.hp;
+        });
+
+        // Toggle mobile glowing "觉" Awakening touch button!
+        if (this.el.touchAwaken) {
+          this.el.touchAwaken.classList.toggle('hidden', !this.p1.canTransform());
         }
-        this.input.endFrame();
-        return;
       }
 
-      if (this.screen !== 'battle' || this.paused) {
-        this.input.endFrame();
-        return;
-      }
-
+      // Diagonal Cut-in Freeze with Smooth Camera Zoom on caster!
       if (this.cutin) {
-        this.cutin.timer--;
-        if (this.cutin.timer <= 0) this.cutin = null;
+        this.cutin.t++;
+        const cf = this.cutin.fighter;
+        this.zoom += (1.24 - this.zoom) * 0.16;
+        this.zoomX += (Math.max(120, Math.min(JJK.GAME_W - 120, cf.x - this.camX)) - this.zoomX) * 0.18;
+        this.zoomY += ((cf.y - 78) - this.zoomY) * 0.18;
+        if (this.cutin.t >= this.cutin.dur) this.cutin = null;
         this.input.endFrame();
         return;
       }
 
+      // Hitstop freeze frames
       if (this.hitstop > 0) {
         this.hitstop--;
-        if (this.shakeMag > 0) this.shakeMag *= 0.85;
+        if (this.shakeMag > 0) this.shakeMag *= 0.86;
         this.input.endFrame();
         return;
       }
 
+      // Opening Entry Clash right on page load!
+      if (this.entryClash) {
+        this.stepEntryClash();
+        this.input.endFrame();
+        return;
+      }
+
+      // Epic K.O. Slow-Motion!
+      if (this.slowTimer > 0) {
+        this.slowTimer--;
+        this.zoom += (1.18 - this.zoom) * 0.08;
+        if (this.tickCount % 3 !== 0) {
+          this.input.endFrame();
+          return;
+        }
+      } else {
+        this.zoom += (1.0 - this.zoom) * 0.14;
+      }
+
+      // Round flow
+      this.phaseTimer++;
       if (this.roundPhase === 'intro') {
-        this.phaseTimer--;
-        if (this.phaseTimer === 26) {
-          this.showAnnouncement('FIGHT!!', '咒力全开');
-        } else if (this.phaseTimer <= 0) {
+        if (this.phaseTimer >= 104) {
           this.roundPhase = 'fight';
-          this.hideAnnouncement();
+          this.phaseTimer = 0;
         }
-      } else if (this.roundPhase === 'fight') {
-        if (this.mode === 'training') {
-          this.p1.qi = JJK.MAX_QI;
-          this.p2.qi = JJK.MAX_QI;
-          if (this.p2.state === 'idle' && this.p2.hp < this.p2.maxHp) {
-            this.p2.hp = Math.min(this.p2.maxHp, this.p2.hp + 8);
-          }
-          if (this.p1.state === 'idle' && this.p1.hp < this.p1.maxHp) {
-            this.p1.hp = Math.min(this.p1.maxHp, this.p1.hp + 8);
-          }
-        } else {
-          this.timerFrames++;
-          if (this.timerFrames >= 60) {
-            this.timerFrames = 0;
-            this.roundTimer = Math.max(0, this.roundTimer - 1);
-            if (this.roundTimer === 0) this.finishRoundByTimeout();
-          }
+      } else if (this.roundPhase === 'fight' && this.mode !== 'training' && this.mode !== 'watch') {
+        this.timerFrames++;
+        if (this.timerFrames >= 60) {
+          this.timerFrames = 0;
+          this.roundTimer = Math.max(0, this.roundTimer - 1);
+          if (this.roundTimer === 0) this.finishRoundByTimeout();
         }
+      } else if (this.roundPhase === 'fight' && this.mode === 'training') {
+        this.p1.qi = JJK.MAX_QI;
+        this.p2.qi = JJK.MAX_QI;
+        if (this.p2.state === 'idle' && this.p2.hp < this.p2.maxHp) this.p2.hp = Math.min(this.p2.maxHp, this.p2.hp + 10);
+        if (this.p1.state === 'idle' && this.p1.hp < this.p1.maxHp) this.p1.hp = Math.min(this.p1.maxHp, this.p1.hp + 8);
       } else if (this.roundPhase === 'ko') {
-        this.phaseTimer--;
-        if (this.phaseTimer <= 0) {
+        if (this.phaseTimer === 60 && this.roundWinner && this.roundWinner.state !== 'ko') {
+          this.roundWinner.state = 'win';
+          this.roundWinner.vx = 0;
+        }
+        if (this.phaseTimer >= 158) {
+          if (this.roundWinner) this.roundWinner.roundsWon++;
           if (this.p1.roundsWon >= JJK.WINS_NEEDED || this.p2.roundsWon >= JJK.WINS_NEEDED) {
             this.showMatchResult();
-          } else {
-            this.roundNumber++;
-            this.startRound();
+            this.input.endFrame();
+            return;
           }
+          this.roundNumber++;
+          this.startRound();
         }
       }
 
-      const p1Input = this.input.readPlayer(JJK.P1_KEYS);
+      // Gather inputs
+      let p1Input;
       let p2Input;
-      if (this.mode === 'pvp') {
-        p2Input = this.input.readPlayer(JJK.P2_KEYS);
-      } else if (this.mode === 'training') {
-        p2Input = {
-          left: false, right: false, up: false, down: false,
-          attackDown: false, jumpDown: false,
-          attackPressed: false, jumpPressed: false, dashPressed: false,
-          rangedPressed: false, specialPressed: false, ultPressed: false,
-        };
+      if (this.mode === 'watch') {
+        p1Input = this.ai1.getInput(this.p1, this.p2, this);
+        p2Input = this.ai2.getInput(this.p2, this.p1, this);
       } else {
-        p2Input = this.ai.getInput(this.p2, this.p1, this);
+        p1Input = this.input.readPlayer(JJK.P1_KEYS, true);
+        if (this.mode === 'pvp') {
+          p2Input = this.input.readPlayer(JJK.P2_KEYS, false);
+        } else if (this.mode === 'training') {
+          p2Input = {
+            left: false, right: false, up: false, down: false,
+            attackDown: false, jumpDown: false,
+            attackPressed: false, jumpPressed: false, dashPressed: false,
+            rangedPressed: false, specialPressed: false, ultPressed: false,
+          };
+        } else {
+          p2Input = this.ai2.getInput(this.p2, this.p1, this);
+        }
       }
 
       this.p1.update(p1Input, this.p2, this);
@@ -695,494 +812,329 @@ window.JJK = window.JJK || {};
       this.updateDomain();
       this.vfx.update([this.p1, this.p2], this);
 
+      // Smooth Camera Tracking
       const midX = (this.p1.x + this.p2.x) * 0.5;
-      const targetCam = Math.max(0, Math.min(JJK.STAGE_W - JJK.GAME_W, midX - JJK.GAME_W * 0.5));
+      const targetCam = Math.max(0, Math.min(JJK.STAGE_W - JJK.GAME_W, midX - JJK.GAME_W * 0.5 - this.camOff));
       this.camX += (targetCam - this.camX) * 0.14;
 
       if (this.shakeMag > 0.2) this.shakeMag *= 0.84;
       else this.shakeMag = 0;
 
-      if (this.p1LagHp > this.p1.hp) this.p1LagHp = Math.max(this.p1.hp, this.p1LagHp - 6);
-      else this.p1LagHp = this.p1.hp;
-      if (this.p2LagHp > this.p2.hp) this.p2LagHp = Math.max(this.p2.hp, this.p2LagHp - 6);
-      else this.p2LagHp = this.p2.hp;
-
-      this.updateHUD();
       this.input.endFrame();
     }
 
     showMatchResult() {
-      this.roundPhase = 'matchOver';
-      this.screen = 'result';
-      this.hideAnnouncement();
+      this.roundPhase = 'over';
       const winner = this.p1.roundsWon >= this.p2.roundsWon ? this.p1 : this.p2;
-      this.el.resultTitle.textContent = `${winner.getDisplayName()} (${winner.slot === 1 ? '1P' : this.el.p2Badge.textContent}) 获胜!`;
-      this.el.resultTitle.style.color = winner.cfg.themeColor;
-      this.el.resultQuote.textContent = winner.transformed ? winner.cfg.awakenedWinQuote : winner.cfg.winQuote;
-      this.el.result.classList.remove('hidden');
+      const suffix = winner.transformed ? 'awakened' : 'base';
+      this.el.rArt.src = `assets/portraits/${winner.charId}_${suffix}_bust.png`;
+      this.el.rTitle.textContent = `${winner.getDisplayName()} 胜`;
+      this.el.rSub.textContent = winner.transformed ? winner.cfg.awakenedWinQuote : winner.cfg.winQuote;
+      this.setUI('result');
     }
 
-    updateHUD() {
-      if (!this.p1 || !this.p2) return;
-
-      const updateFighterHUD = (f, lagHp, hpFill, hpLag, hpText, guardFill, qiLv, transformHint, qiSegs, roundsEl, comboEl, cdU, cdI, cdO, portraitEl) => {
-        const hpPct = (f.hp / f.maxHp) * 100;
-        const lagPct = (lagHp / f.maxHp) * 100;
-        hpFill.style.width = `${hpPct}%`;
-        hpFill.classList.toggle('low', hpPct < 25);
-        hpLag.style.width = `${lagPct}%`;
-        hpText.textContent = `${Math.ceil(f.hp)} / ${f.maxHp}`;
-        guardFill.style.width = `${(f.guard / JJK.MAX_GUARD) * 100}%`;
-
-        const lv = Math.floor(f.qi / JJK.QI_BAR);
-        qiLv.textContent = f.transformed ? (lv >= 3 ? '二段·MAX!' : `二段 LV.${lv}`) : (lv >= 3 ? 'MAX!' : `LV.${lv}`);
-        qiLv.classList.toggle('max', lv >= 3 || f.transformed);
-
-        transformHint.classList.toggle('hidden', !f.canTransform());
-
-        for (let i = 0; i < 3; i++) {
-          const fill = Math.max(0, Math.min(100, f.qi - i * JJK.QI_BAR));
-          qiSegs[i].style.width = `${fill}%`;
-          qiSegs[i].classList.toggle('full', fill >= 100);
-        }
-
-        if (f.slot === 1 && this.p1PortraitForm !== f.transformed) {
-          this.p1PortraitForm = f.transformed;
-          this.drawHUDPortrait(portraitEl, f.charId, f.transformed);
-        } else if (f.slot === 2 && this.p2PortraitForm !== f.transformed) {
-          this.p2PortraitForm = f.transformed;
-          this.drawHUDPortrait(portraitEl, f.charId, f.transformed);
-        }
-
-        cdU.classList.toggle('ready', f.uCooldown <= 0);
-        cdI.classList.toggle('ready', f.iCooldown <= 0 && f.qi >= 100);
-        cdO.classList.toggle('ult-ready', f.qi >= 300);
-
-        const orbs = roundsEl.querySelectorAll('.orb');
-        orbs.forEach((orb, idx) => orb.classList.toggle('won', idx < f.roundsWon));
-
-        if (f.comboCount >= 2) {
-          comboEl.classList.remove('hidden');
-          comboEl.querySelector('.combo-num').textContent = f.comboCount;
-          comboEl.querySelector('.combo-sub').textContent = f.comboLabel || '';
-        } else {
-          comboEl.classList.add('hidden');
-        }
-      };
-
-      updateFighterHUD(
-        this.p1, this.p1LagHp,
-        this.el.p1HpFill, this.el.p1HpLag, this.el.p1HpText, this.el.p1Guard,
-        this.el.p1QiLv, this.el.p1TransformHint, this.el.p1QiSegs, this.el.p1Rounds, this.el.p1Combo,
-        this.el.p1CdU, this.el.p1CdI, this.el.p1CdO, this.el.p1Portrait
-      );
-      updateFighterHUD(
-        this.p2, this.p2LagHp,
-        this.el.p2HpFill, this.el.p2HpLag, this.el.p2HpText, this.el.p2Guard,
-        this.el.p2QiLv, this.el.p2TransformHint, this.el.p2QiSegs, this.el.p2Rounds, this.el.p2Combo,
-        this.el.p2CdU, this.el.p2CdI, this.el.p2CdO, this.el.p2Portrait
-      );
-
-      this.el.timer.textContent = this.mode === 'training' ? '∞' : String(this.roundTimer).padStart(2, '0');
-    }
-
-    // ==================== 4399 BVN DYNAMIC ANIMATED TITLE CANVAS ====================
-    renderTitleBackdrop(ctx) {
-      const W = JJK.GAME_W;
-      const H = JJK.GAME_H;
-      const t = this.uiTick;
-      const slide = Math.min(1, t / 28);
-      const ease = 1 - Math.pow(1 - slide, 3);
-      const bob = Math.sin(t * 0.045) * 6;
-
-      // Slowly panning illustrated Shinjuku battlefield
-      const panX = (JJK.STAGE_W - W) * 0.5 + Math.sin(t * 0.008) * 90;
-      this.stage.renderSkyAndDomains(ctx, panX, null);
-
-      // Dramatic cyan-left / crimson-right BVN arcade color wash
-      const wash = ctx.createLinearGradient(0, 0, W, 0);
-      wash.addColorStop(0, 'rgba(2, 132, 199, 0.36)');
-      wash.addColorStop(0.5, 'rgba(8, 6, 14, 0.55)');
-      wash.addColorStop(1, 'rgba(190, 18, 60, 0.4)');
-      ctx.fillStyle = wash;
-      ctx.fillRect(0, 0, W, H);
-
-      // Diagonal speedlines radiating from center clash!
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 16; i++) {
-        const ox = ((i * 80 + t * 2.5) % (W + 240)) - 120;
-        ctx.beginPath();
-        ctx.moveTo(ox, 0);
-        ctx.lineTo(ox - 160, H);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // Giant Facing Anime Busts: Awakened Gojo (Left) vs Heian 4-Arm Sukuna (Right)!
-      const gojoBust = JJK.Sprites.getBust('gojo', true);
-      const sukunaBust = JJK.Sprites.getBust('sukuna', true);
-
-      if (JJK.Sprites.isReady(gojoBust)) {
-        const h = 470;
-        const w = (gojoBust.naturalWidth / gojoBust.naturalHeight) * h;
-        const gx = -120 + ease * 135;
-        ctx.save();
-        ctx.shadowColor = 'rgba(56, 189, 248, 0.75)';
-        ctx.shadowBlur = 24;
-        ctx.drawImage(gojoBust, gx, H - h + 28 + bob, w, h);
-        ctx.restore();
-      }
-
-      if (JJK.Sprites.isReady(sukunaBust)) {
-        const h = 475;
-        const w = (sukunaBust.naturalWidth / sukunaBust.naturalHeight) * h;
-        const sx = W - w + 135 - ease * 145;
-        ctx.save();
-        ctx.shadowColor = 'rgba(244, 63, 94, 0.8)';
-        ctx.shadowBlur = 26;
-        ctx.drawImage(sukunaBust, sx, H - h + 32 - bob, w, h);
-        ctx.restore();
-      }
-
-      // Blazing diagonal anime clash line slicing between Gojo & Sukuna
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(W * 0.56, 0);
-      ctx.lineTo(W * 0.44, H);
-      ctx.stroke();
-      ctx.restore();
-
-      // Dark bottom cinematic gradient for crisp menu legibility
-      const vig = ctx.createLinearGradient(0, H * 0.42, 0, H);
-      vig.addColorStop(0, 'rgba(6, 6, 12, 0)');
-      vig.addColorStop(0.65, 'rgba(6, 6, 12, 0.62)');
-      vig.addColorStop(1, 'rgba(6, 6, 12, 0.92)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, H * 0.42, W, H * 0.58);
-    }
-
-    // ==================== 4399 BVN CHARACTER SELECT STAGE CANVAS ====================
-    renderSelectBackdrop(ctx) {
-      const W = JJK.GAME_W;
-      const H = JJK.GAME_H;
-      const t = this.uiTick;
-      const ease = 1 - Math.pow(1 - Math.min(1, this.selectAnim / 18), 3);
-      const bob = Math.sin(t * 0.06) * 4;
-      const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
-
-      // Illustrated Shinjuku backdrop darkened for crisp contrast
-      this.stage.renderSkyAndDomains(ctx, (JJK.STAGE_W - W) * 0.5, null);
-      ctx.fillStyle = 'rgba(7, 8, 16, 0.62)';
-      ctx.fillRect(0, 0, W, H);
-
-      // Diagonal split aura backdrop (Left P1 Cyan vs Right P2 Crimson)
-      ctx.save();
-      ctx.fillStyle = 'rgba(2, 132, 199, 0.22)';
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(W * 0.54, 0);
-      ctx.lineTo(W * 0.46, H);
-      ctx.lineTo(0, H);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(225, 29, 72, 0.22)';
-      ctx.beginPath();
-      ctx.moveTo(W * 0.54, 0);
-      ctx.lineTo(W, 0);
-      ctx.lineTo(W, H);
-      ctx.lineTo(W * 0.46, H);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      // Draw Giant 1P Bust (Left, always facing RIGHT!)
-      const b1 = JJK.Sprites.getBust(this.p1Char, this.previewForm2);
-      if (JJK.Sprites.isReady(b1)) {
-        const h = 415;
-        const w = (b1.naturalWidth / b1.naturalHeight) * h;
-        const flipLeft = this.p1Char === 'sukuna'; // Sukuna raw art faces left -> flip right for 1P!
-        ctx.save();
-        ctx.translate(-65 + ease * 85 + w * 0.5, 58 + h * 0.5 + bob);
-        if (flipLeft) ctx.scale(-1, 1);
-        ctx.shadowColor = 'rgba(56, 189, 248, 0.65)';
-        ctx.shadowBlur = 20;
-        ctx.drawImage(b1, -w * 0.5, -h * 0.5, w, h);
-        ctx.restore();
-      }
-
-      // Draw Giant 2P Bust (Right, always facing LEFT!)
-      const b2 = JJK.Sprites.getBust(p2Char, this.previewForm2);
-      if (JJK.Sprites.isReady(b2)) {
-        const h = 415;
-        const w = (b2.naturalWidth / b2.naturalHeight) * h;
-        const flipRight = p2Char === 'gojo'; // Gojo raw art faces right -> flip left for 2P!
-        ctx.save();
-        ctx.translate(W - w + 65 - ease * 85 + w * 0.5, 58 + h * 0.5 - bob);
-        if (flipRight) ctx.scale(-1, 1);
-        ctx.shadowColor = 'rgba(244, 63, 94, 0.65)';
-        ctx.shadowBlur = 20;
-        ctx.drawImage(b2, -w * 0.5, -h * 0.5, w, h);
-        ctx.restore();
-      }
-
-      // Live Animated BVN Pixel-Art Sprites standing near center-left & center-right!
-      const drawMiniSprite = (charId, cx, cy, facing) => {
-        const sheet = JJK.Sprites.getSpriteSheet(charId, this.previewForm2);
-        if (!JJK.Sprites.isReady(sheet)) return;
-        const fSize = JJK.Sprites.FRAME_SIZE;
-        const scale = 0.68;
-        const breathe = 1 + Math.sin(t * 0.1) * 0.025;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(facing, breathe);
-        ctx.drawImage(sheet, 0, 0, fSize, fSize, -fSize * 0.5 * scale, -JJK.Sprites.FOOT_Y * scale, fSize * scale, fSize * scale);
-        ctx.restore();
-      };
-      drawMiniSprite(this.p1Char, W * 0.28, 395, 1);
-      drawMiniSprite(p2Char, W * 0.72, 395, -1);
-    }
-
-    // ==================== EXPLOSIVE PRE-FIGHT BVN VS CLASH SPLASH ====================
-    renderVSSplash(ctx) {
-      const s = this.vsSplash;
-      if (!s) return;
-      const W = JJK.GAME_W;
-      const H = JJK.GAME_H;
-      const p = 1 - s.timer / s.maxTimer;
-      const slam = Math.min(1, p * 4.2);
-      const ease = 1 - Math.pow(1 - slam, 4);
-      const shake = (p > 0.2 && p < 0.42) ? (Math.random() - 0.5) * 16 : 0;
-
-      ctx.save();
-      ctx.translate(shake, shake * 0.6);
-      ctx.fillStyle = '#05050a';
-      ctx.fillRect(-20, -20, W + 40, H + 40);
-
-      // Left Cyan & Right Crimson Diagonal Slash Panels
-      ctx.fillStyle = '#07223d';
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(W * 0.58, 0);
-      ctx.lineTo(W * 0.42, H);
-      ctx.lineTo(0, H);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#3b0714';
-      ctx.beginPath();
-      ctx.moveTo(W * 0.58, 0);
-      ctx.lineTo(W, 0);
-      ctx.lineTo(W, H);
-      ctx.lineTo(W * 0.42, H);
-      ctx.closePath();
-      ctx.fill();
-
-      // High-energy anime speedlines!
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 3;
-      for (let i = 0; i < 22; i++) {
-        const y = (i / 22) * H;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(W, y + (i % 2 === 0 ? -36 : 36));
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // Slam Giant 1P Bust from Left
-      const b1 = JJK.Sprites.getBust(s.p1Char, false);
-      if (JJK.Sprites.isReady(b1)) {
-        const h = 480;
-        const w = (b1.naturalWidth / b1.naturalHeight) * h;
-        const flip = s.p1Char === 'sukuna';
-        ctx.save();
-        ctx.translate(-340 + ease * 380 + w * 0.5, H - h + 45 + h * 0.5);
-        if (flip) ctx.scale(-1, 1);
-        ctx.drawImage(b1, -w * 0.5, -h * 0.5, w, h);
-        ctx.restore();
-      }
-
-      // Slam Giant 2P Bust from Right
-      const b2 = JJK.Sprites.getBust(s.p2Char, false);
-      if (JJK.Sprites.isReady(b2)) {
-        const h = 480;
-        const w = (b2.naturalWidth / b2.naturalHeight) * h;
-        const flip = s.p2Char === 'gojo';
-        ctx.save();
-        ctx.translate(W - w + 340 - ease * 380 + w * 0.5, H - h + 45 + h * 0.5);
-        if (flip) ctx.scale(-1, 1);
-        ctx.drawImage(b2, -w * 0.5, -h * 0.5, w, h);
-        ctx.restore();
-      }
-
-      // Blazing Center Diagonal Clash Seam
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      ctx.moveTo(W * 0.58, 0);
-      ctx.lineTo(W * 0.42, H);
-      ctx.stroke();
-
-      // Giant Metallic Fiery VS Emblem crashing in!
-      const vsScale = p < 0.25 ? (2.6 - (p / 0.25) * 1.6) : 1.0 + Math.sin(p * 18) * 0.03;
-      ctx.save();
-      ctx.translate(W * 0.5, H * 0.48);
-      ctx.scale(vsScale, vsScale);
-      ctx.font = '900 italic 112px "Impact", "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 14;
-      ctx.strokeStyle = '#000000';
-      ctx.strokeText('VS', 0, 0);
-      const vg = ctx.createLinearGradient(0, -55, 0, 55);
-      vg.addColorStop(0, '#fef9c3');
-      vg.addColorStop(0.45, '#f97316');
-      vg.addColorStop(1, '#dc2626');
-      ctx.fillStyle = vg;
-      ctx.fillText('VS', 0, 0);
-      ctx.restore();
-
-      // Fighter Name Banners at Bottom Corners
-      const n1 = JJK.ROSTER[s.p1Char].name;
-      const n2 = JJK.ROSTER[s.p2Char].name;
-      ctx.font = '900 italic 42px "Microsoft YaHei", sans-serif';
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = '#000';
-      ctx.textAlign = 'left';
-      ctx.strokeText(n1, 36, H - 36);
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillText(n1, 36, H - 36);
-
-      ctx.textAlign = 'right';
-      ctx.strokeText(n2, W - 36, H - 36);
-      ctx.fillStyle = '#fecdd3';
-      ctx.fillText(n2, W - 36, H - 36);
-
-      // Flash on VS impact & exit fade
-      if (p > 0.22 && p < 0.34) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${(0.34 - p) * 5})`;
-        ctx.fillRect(0, 0, W, H);
-      }
-      if (p > 0.86) {
-        ctx.fillStyle = `rgba(0, 0, 0, ${(p - 0.86) / 0.14})`;
-        ctx.fillRect(0, 0, W, H);
-      }
-      ctx.restore();
-    }
-
-    // ==================== BVN ULTIMATE & AWAKENING CUT-IN OVERLAY ====================
-    renderCutinOverlay(ctx) {
-      if (!this.cutin) return;
+    // ==================== DIAGONAL ANIME CUT-IN (TIDE-VS-FORGE STYLE) ====================
+    renderCutin(ctx) {
       const c = this.cutin;
+      if (!c) return;
       const W = JJK.GAME_W;
       const H = JJK.GAME_H;
-      const progress = 1 - c.timer / c.maxTimer;
-      const slideIn = Math.min(1, progress * 5.2);
+      const L = c.fighter.slot === 1 ? 1 : -1;
+      const inn = 1 - Math.pow(1 - Math.min(1, c.t / 9), 3);
+      const out = Math.min(1, (c.dur - c.t) / 7);
+      const k = Math.min(inn, out);
+      const cy = 262;
+      const hh = (c.isTransform ? 106 : 88) * k;
+      const sl = 42;
+      const theme = c.isTransform ? '#ffe08a' : c.fighter.cfg.themeColor;
+      const deep = c.charId === 'gojo' ? '#071b33' : '#2d0610';
 
       ctx.save();
-      ctx.fillStyle = c.isTransform ? 'rgba(4, 5, 14, 0.86)' : 'rgba(3, 4, 12, 0.78)';
+      ctx.fillStyle = `rgba(5, 8, 16, ${0.65 * k})`;
       ctx.fillRect(0, 0, W, H);
 
-      const bandY = H * 0.31;
-      const bandH = 168;
-      const theme = c.isTransform ? '#fde047' : (c.charId === 'gojo' ? '#38bdf8' : '#f43f5e');
-      const accent = c.charId === 'gojo' ? '#1e3a8a' : '#7f1d1d';
+      // Slanted outer glowing frame
+      ctx.beginPath();
+      ctx.moveTo(0, cy - hh + sl);
+      ctx.lineTo(W, cy - hh - sl);
+      ctx.lineTo(W, cy + hh - sl);
+      ctx.lineTo(0, cy + hh + sl);
+      ctx.closePath();
+      ctx.fillStyle = theme;
+      ctx.fill();
 
-      const grad = ctx.createLinearGradient(0, bandY, W, bandY + bandH);
-      grad.addColorStop(0, '#05060d');
-      grad.addColorStop(0.5, accent);
-      grad.addColorStop(1, '#05060d');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, bandY, W, bandH);
+      // Inner clipped dark diagonal band
+      ctx.beginPath();
+      ctx.moveTo(0, cy - hh + sl + 5);
+      ctx.lineTo(W, cy - hh - sl + 5);
+      ctx.lineTo(W, cy + hh - sl - 5);
+      ctx.lineTo(0, cy + hh + sl - 5);
+      ctx.closePath();
+      ctx.fillStyle = deep;
+      ctx.fill();
+      ctx.clip();
 
-      // Speedlines inside cutin band
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 12; i++) {
-        const ly = bandY + (i / 12) * bandH;
-        ctx.beginPath();
-        ctx.moveTo(0, ly);
-        ctx.lineTo(W, ly);
-        ctx.stroke();
+      // High-speed anime speedlines
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      for (let i = 0; i < 20; i++) {
+        const yy = cy - 140 + ((i * 37) % 280);
+        const xx = ((i * 197 + c.t * 36) % 1260) - 180;
+        ctx.fillRect(L > 0 ? W - xx : xx, yy, 180, 2 + (i % 4));
       }
 
-      ctx.fillStyle = theme;
-      ctx.fillRect(0, bandY, W, 5);
-      ctx.fillRect(0, bandY + bandH - 5, W, 5);
+      // MAPPA Anime Eye Close-Up Cut-In sliding in!
+      const img = JJK.Sprites.getCutin(c.charId, c.transformed);
+      if (JJK.Sprites.isReady(img)) {
+        const pw = 520;
+        const ph = 190;
+        const px = L > 0 ? (-360 + inn * 380 + c.t * 0.5) : (W + 360 - inn * 380 - pw - c.t * 0.5);
+        ctx.drawImage(img, px, cy - ph * 0.5, pw, ph);
+      }
+      ctx.restore();
 
-      // Authentic MAPPA Anime Eye/Face Close-Up Cut-in PNG!
-      const banner = JJK.Sprites.getCutin(c.charId, c.transformed);
-      if (JJK.Sprites.isReady(banner)) {
-        const drawW = 436;
-        const drawH = 158;
-        const startX = c.fighter.slot === 1 ? -drawW : W;
-        const targetX = c.fighter.slot === 1 ? 26 : W - drawW - 26;
-        const bx = startX + (targetX - startX) * slideIn;
+      // Bold Calligraphy Move Name!
+      const tx = L > 0 ? (1080 - inn * 175) : (-120 + inn * 175);
+      const al = L > 0 ? 'right' : 'left';
+      ctx.save();
+      ctx.globalAlpha = k;
+      txt(ctx, c.isTransform ? '二段觉醒' : '奥义', tx, cy - 42, 30, theme, { align: al, lw: 6 });
+      txt(ctx, c.title, tx, cy + 44, 78, '#fffdf0', { brush: 1, align: al, lw: 11 });
+      ctx.restore();
+    }
+
+    // ==================== CLEAN CANVAS BATTLE HUD + HP DRAIN VFX ====================
+    renderHUD(ctx) {
+      if (!this.p1 || !this.p2) return;
+      const W = JJK.GAME_W;
+
+      for (const f of [this.p1, this.p2]) {
+        const side = f.slot === 2 ? 1 : 0;
+        const fx = this.hpFX[f.slot];
+        const col = f.cfg.themeColor;
+        const deep = f.charId === 'gojo' ? '#08223d' : '#350914';
+        const hp = Math.max(0, f.hp / f.maxHp);
+        const lag = Math.max(hp, fx.lag / f.maxHp);
+        const jx = fx.shake > 0.3 ? (Math.random() - 0.5) * fx.shake : 0;
+        const jy = fx.shake > 0.3 ? (Math.random() - 0.5) * fx.shake * 0.7 : 0;
+
         ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, bandY + 5, W, bandH - 10);
-        ctx.clip();
-        ctx.drawImage(banner, bx, bandY + 5, drawW, drawH);
+        if (side) {
+          ctx.translate(W, 0);
+          ctx.scale(-1, 1);
+        }
+
+        const BX = 108;
+        const BW = 316;
+
+        // 1. Slanted Portrait Frame + Real MAPPA Anime Avatar
+        para(ctx, 14, 12, 90, 72, 13, '#070b14');
+        para(ctx, 18, 15, 83, 66, 12, deep);
+        const port = JJK.Sprites.getPortrait(f.charId, f.transformed);
+        if (JJK.Sprites.isReady(port)) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(30, 15);
+          ctx.lineTo(113, 15);
+          ctx.lineTo(101, 81);
+          ctx.lineTo(18, 81);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(port, 16, 12, 92, 92);
+          ctx.restore();
+        }
+
+        // 2. Juicy HP Bar with Recoil Jitter, Delayed Cream-Gold Trail & White Impact Flash!
+        ctx.save();
+        ctx.translate(jx, jy);
+        para(ctx, BX, 20, BW + 8, 28, 10, '#070b14');
+        para(ctx, BX + 5, 25, BW - 2, 18, 7, '#1e2430');
+        // Delayed damage chunk trail (cream-gold -> bright white on impact)
+        if (lag > 0.002) {
+          para(ctx, BX + 5 + (BW - 2) * (1 - lag), 25, (BW - 2) * lag, 18, 7, fx.flash > 0 ? '#ffffff' : '#f7ead2');
+        }
+        // Active HP fill + top specular shine
+        if (hp > 0.002) {
+          const w = (BW - 2) * hp;
+          const a = BX + 5 + (BW - 2) * (1 - hp);
+          const low = hp < 0.28 && this.tickCount % 22 < 11;
+          para(ctx, a, 25, w, 18, 7, fx.flash > 4 ? '#ffffff' : (low ? '#ff4a4a' : col));
+          para(ctx, a + 3, 25, Math.max(0, w - 1), 6, 2.5, 'rgba(255,255,255,0.42)');
+        }
+        ctx.restore();
+
+        // 3. Guard / Stamina Bar
+        para(ctx, BX - 2, 52, 184, 12, 5, '#070b14');
+        para(ctx, BX + 1, 55, 176 * (f.guard / JJK.MAX_GUARD), 6, 2.4, f.guard < 25 ? '#ef4444' : '#e9dfa8');
+
+        // 4. Diamond Round-Win Orbs
+        for (let i = 0; i < 2; i++) {
+          const ox = 408 - i * 24;
+          ctx.fillStyle = '#070b14';
+          ctx.beginPath();
+          ctx.moveTo(ox, 52); ctx.lineTo(ox + 11, 61); ctx.lineTo(ox, 70); ctx.lineTo(ox - 11, 61);
+          ctx.fill();
+          ctx.fillStyle = i < f.roundsWon ? '#ffe08a' : '#323a46';
+          ctx.beginPath();
+          ctx.moveTo(ox, 56); ctx.lineTo(ox + 6.5, 61); ctx.lineTo(ox, 66); ctx.lineTo(ox - 6.5, 61);
+          ctx.fill();
+        }
+
+        // 5. Clean Bottom 3-Segment Slanted Qi Gauge
+        const lv = Math.floor(f.qi / JJK.QI_BAR);
+        for (let i = 0; i < 3; i++) {
+          const v = Math.max(0, Math.min(1, f.qi / JJK.QI_BAR - i));
+          const ax = 76 + i * 84;
+          para(ctx, ax, 504, 80, 18, 7, '#070b14');
+          para(ctx, ax + 4, 508, 72, 10, 4, '#1e2430');
+          if (v > 0.01) {
+            const barCol = v < 1 ? 'rgba(255,255,255,0.45)' : (lv === 3 && this.tickCount % 20 < 10 ? '#fffbe2' : col);
+            para(ctx, ax + 4, 508, 72 * v, 10, 4, barCol);
+          }
+        }
+        ctx.restore();
+
+        // Un-mirrored Crisp Calligraphy & Numerical Text
+        const X = (a) => (side ? W - a : a);
+        const al = side ? 'right' : 'left';
+
+        txt(ctx, f.getDisplayName(), X(114), 81, 22, '#fffdf0', { brush: 1, align: al, lw: 5 });
+        txt(ctx, String(lv), X(42), 526, 46, lv ? col : '#6e7c8a', { align: 'center', lw: 7 });
+
+        // Minimal contextual prompt above Qi bar
+        if (f.canTransform()) {
+          const hint = side ? '1+2 变身二段' : 'J+K 变身二段';
+          txt(ctx, hint, X(80), 497, 16, this.tickCount % 32 < 20 ? '#ffe08a' : '#ffffff', { align: al, lw: 4 });
+        } else if (lv >= 3) {
+          const hint = side ? '6 / ↑+6 奥义' : 'O / W+O 奥义';
+          txt(ctx, hint, X(80), 497, 15, this.tickCount % 36 < 22 ? '#fffbe2' : col, { align: al, lw: 4 });
+        }
+
+        // Dynamic Bouncing Combo Counter + Total Damage
+        if (f.comboCount >= 2 && f.comboTimer > 0) {
+          const pop = f.comboTimer > 80 ? 1 + (f.comboTimer - 80) * 0.07 : 1;
+          const cy = 186;
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, f.comboTimer / 14);
+          const s = String(f.comboCount);
+          txt(ctx, s, X(38), cy, 72 * pop, col, { align: al, lw: 9 });
+          ctx.font = `900 72px ${UIF}`;
+          const wd = ctx.measureText(s).width + 44;
+          txt(ctx, '连击', X(wd), cy - 4, 30, '#fffdf0', { align: al, lw: 6 });
+          txt(ctx, `伤害 ${f.comboDamage}`, X(40), cy + 28, 19, '#ffe08a', { align: al, lw: 4 });
+          ctx.restore();
+        }
+      }
+
+      // Flying HP-Edge Shatter Sparks (drawn over HUD!)
+      for (const sp of this.hudSparks) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, sp.life / (sp.maxLife * 0.4));
+        ctx.fillStyle = sp.color;
+        const sz = Math.round(sp.size);
+        ctx.fillRect(Math.round(sp.x - sz * 0.5), Math.round(sp.y - sz * 0.5), sz, sz);
         ctx.restore();
       }
 
-      const textX = c.fighter.slot === 1 ? 476 : 36;
-      ctx.textAlign = 'left';
-      if (c.isTransform) {
-        ctx.font = '900 14px "Microsoft YaHei", sans-serif';
-        ctx.fillStyle = '#fde047';
-        ctx.fillText('⚡ AWAKENING · 二段变身觉醒 ⚡', textX, bandY + 40);
+      // Calligraphy Move Toasts sliding cleanly from the side
+      for (const toast of this.toasts) {
+        const a = Math.min(1, toast.t / 6, (68 - toast.t) / 14);
+        const side = toast.fighter.slot === 2 ? 1 : 0;
+        const hasCombo = toast.fighter.comboCount >= 2 && toast.fighter.comboTimer > 0;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, a);
+        txt(
+          ctx,
+          toast.text,
+          side ? W - 28 + (1 - a) * 36 : 28 - (1 - a) * 36,
+          126 + (hasCombo ? 116 : 0),
+          36,
+          '#fffdf0',
+          { brush: 1, align: side ? 'right' : 'left', lw: 6 }
+        );
+        ctx.restore();
       }
-      ctx.font = '900 italic 38px "Microsoft YaHei", sans-serif';
-      ctx.lineWidth = 7;
-      ctx.strokeStyle = '#000000';
-      ctx.strokeText(c.title, textX, bandY + 90);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(c.title, textX, bandY + 90);
 
-      ctx.font = '800 17px "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = c.charId === 'gojo' ? '#bae6fd' : '#fecdd3';
-      ctx.fillText(c.subtitle, textX + 2, bandY + 128);
-      ctx.restore();
+      // Active Domain Minimal Top Ribbon
+      if (this.domain) {
+        const pct = Math.max(0, this.domain.timer / this.domain.maxTimer);
+        const label = this.domain.type === 'void' ? '领域展开 · 无量空处' : '领域展开 · 伏魔御厨子';
+        const dCol = this.domain.type === 'void' ? '#52d1ff' : '#ff4769';
+        para(ctx, 350, 96, 260, 26, 8, 'rgba(7,11,20,0.82)');
+        para(ctx, 354, 118, 252 * pct, 3, 2, dCol);
+        txt(ctx, label, 480, 114, 16, '#fffdf0', { align: 'center', lw: 3 });
+      }
+
+      // Central Hexagonal Arcade Timer
+      ctx.fillStyle = '#070b14';
+      ctx.beginPath();
+      ctx.moveTo(480, 8);
+      ctx.lineTo(518, 28);
+      ctx.lineTo(518, 58);
+      ctx.lineTo(480, 80);
+      ctx.lineTo(442, 58);
+      ctx.lineTo(442, 28);
+      ctx.closePath();
+      ctx.fill();
+      const tStr = (this.mode === 'training' || this.mode === 'watch') ? '∞' : String(this.roundTimer).padStart(2, '0');
+      txt(ctx, tStr, 480, 56, 38, this.roundTimer <= 10 && this.mode !== 'training' ? '#ff5a46' : '#fff6d8', { align: 'center', line: 0 });
+
+      // Huge Calligraphy Round / FIGHT / K.O. Announcements
+      const bigAnnounce = (s, sc, col) => {
+        ctx.save();
+        ctx.translate(480, 262);
+        ctx.scale(sc, sc);
+        txt(ctx, s, 0, 34, 114, col, { brush: 1, align: 'center', lw: 14 });
+        ctx.restore();
+      };
+
+      if (this.roundPhase === 'intro') {
+        const p = this.phaseTimer;
+        if (p > 8 && p < 68) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (p - 8) / 8, (68 - p) / 8);
+          bigAnnounce(['第一回合', '第二回合', '决胜回合'][Math.min(2, this.roundNumber - 1)], 1 + Math.max(0, 18 - p) * 0.04, '#fffdf0');
+          ctx.restore();
+        } else if (p >= 70) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (104 - p) / 10);
+          bigAnnounce('开战', 1 + Math.max(0, 78 - p) * 0.09, '#ffe08a');
+          ctx.restore();
+        }
+      } else if (this.roundPhase === 'ko' && this.phaseTimer > 6) {
+        const p = this.phaseTimer;
+        if (p < 88) {
+          bigAnnounce(this.timeup ? '时间到' : '击破', 1 + Math.max(0, 16 - p) * 0.12, '#ffe08a');
+        } else {
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, (p - 88) / 10);
+          const w = this.roundWinner;
+          bigAnnounce(w ? `${w.cfg.name} 胜` : '平局', 0.82, w ? w.cfg.themeColor : '#fffdf0');
+          ctx.restore();
+        }
+      }
     }
 
     render() {
       const ctx = this.ctx;
-      ctx.clearRect(0, 0, JJK.GAME_W, JJK.GAME_H);
-
-      if (this.screen === 'title') {
-        this.renderTitleBackdrop(ctx);
-        return;
-      }
-
-      if (this.screen === 'select') {
-        this.renderSelectBackdrop(ctx);
-        return;
-      }
-
-      if (this.screen === 'vs_splash') {
-        this.renderVSSplash(ctx);
-        return;
-      }
-
-      // Battle / Result Stage Rendering
-      this.stage.renderSkyAndDomains(ctx, this.camX, this.domain);
+      const W = JJK.GAME_W;
+      const H = JJK.GAME_H;
+      ctx.clearRect(0, 0, W, H);
 
       const sx = this.shakeMag > 0 ? (Math.random() - 0.5) * this.shakeMag * 2 : 0;
       const sy = this.shakeMag > 0 ? (Math.random() - 0.5) * this.shakeMag * 2 : 0;
 
+      // Dynamic Camera Zoom Transform!
+      ctx.save();
+      if (this.zoom > 1.003) {
+        ctx.translate(this.zoomX, this.zoomY);
+        ctx.scale(this.zoom, this.zoom);
+        ctx.translate(-this.zoomX, -this.zoomY);
+      }
+
+      this.stage.renderSkyAndDomains(ctx, this.camX, this.domain);
+
       ctx.save();
       ctx.translate(Math.round(-this.camX + sx), Math.round(sy));
-
       this.stage.renderWorldGround(ctx, this.domain);
       this.vfx.render(ctx);
 
@@ -1198,17 +1150,21 @@ window.JJK = window.JJK || {};
 
       this.vfx.renderForeground(ctx);
       ctx.restore();
+      ctx.restore();
 
+      // Screen impact flash
       if (this.vfx.flashAlpha > 0) {
         ctx.save();
         ctx.globalAlpha = this.vfx.flashAlpha;
         ctx.fillStyle = this.vfx.flashColor;
-        ctx.fillRect(0, 0, JJK.GAME_W, JJK.GAME_H);
+        ctx.fillRect(0, 0, W, H);
         ctx.restore();
       }
 
-      if (this.cutin) {
-        this.renderCutinOverlay(ctx);
+      // Draw Cut-in & Clean Minimal Canvas HUD only during actual battle!
+      if (this.ui === 'fight' || this.ui === 'pause') {
+        if (this.cutin) this.renderCutin(ctx);
+        this.renderHUD(ctx);
       }
     }
 

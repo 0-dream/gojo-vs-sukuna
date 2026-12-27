@@ -2,313 +2,143 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>咒术决战：五条悟 VS 两面宿傩 (BVN街机风格)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>悟与傩 · 新宿决战</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@500;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <div id="arcade-cabinet">
-    <!-- Main 16:9 4399 BVN Arcade Stage -->
-    <main id="viewport-wrap">
-      <canvas id="game-canvas" width="960" height="540"></canvas>
+<body data-ui="title">
+  <main id="stage">
+    <canvas id="game-canvas" width="960" height="540" aria-label="五条悟对两面宿傩对战画面"></canvas>
 
-      <!-- Subtle Arcade Corner Utility Triggers (No SaaS Navbar) -->
-      <div id="corner-tools">
-        <button id="btn-movelist" class="arcade-chip" title="出招表 (H)">出招表 [H]</button>
-        <button id="btn-pause" class="arcade-chip hidden" title="返回标题 (ESC)">返回 [ESC]</button>
+    <!-- Minimal unobtrusive pause/moves trigger during fight -->
+    <button id="pauseBtn" type="button">Esc 暂停 / 出招表</button>
+
+    <!-- ==================== 1. MINIMAL DYNAMIC TITLE LAYER ==================== -->
+    <div class="layer" id="title">
+      <h1><i>悟</i><i>对</i><i>傩</i></h1>
+      <p class="subtitle">新宿人外魔境 · 满气 J+K 二段觉醒</p>
+      <nav class="menu" id="title-menu">
+        <button type="button" data-mode="cpu">单人对战<small>打电脑</small></button>
+        <button type="button" data-mode="pvp">双人对战<small>同一键盘</small></button>
+        <button type="button" data-mode="training">无限训练<small>满气练招</small></button>
+      </nav>
+      <div class="keys">
+        <span><kbd>A D</kbd>移动</span>
+        <span><kbd>S</kbd>防御</span>
+        <span><kbd>J</kbd>攻击</span>
+        <span><kbd>K</kbd>跳</span>
+        <span><kbd>L</kbd>瞬步/脱身</span>
+        <span><kbd>U</kbd>远攻</span>
+        <span><kbd>I</kbd>必杀</span>
+        <span><kbd>O</kbd>奥义</span>
+        <span class="k-accent"><kbd>J+K</kbd>满气变身</span>
       </div>
+    </div>
 
-      <!-- ==================== SCREEN 1: 4399 BVN DYNAMIC TITLE SCREEN ==================== -->
-      <div id="title-screen" class="bvn-layer">
-        <div class="bvn-title-header">
-          <div class="bvn-kicker">JUJUTSU KAISEN × BVN ARCADE</div>
-          <h1 class="bvn-logo">
-            <span class="logo-gojo">五条悟</span>
-            <span class="logo-vs">VS</span>
-            <span class="logo-sukuna">两面宿傩</span>
-          </h1>
-          <div class="bvn-subline">新宿人外魔境决战 · 满气 J+K 二段觉醒</div>
-        </div>
-
-        <nav class="bvn-menu" id="title-menu">
-          <button class="bvn-blade" data-action="cpu">
-            <span class="blade-arrow">▶</span>
-            <span class="blade-cn">单人对战</span>
-            <span class="blade-en">VS COM</span>
-          </button>
-          <button class="bvn-blade" data-action="pvp">
-            <span class="blade-arrow">▶</span>
-            <span class="blade-cn">双人同屏</span>
-            <span class="blade-en">VS 2P</span>
-          </button>
-          <button class="bvn-blade" data-action="training">
-            <span class="blade-arrow">▶</span>
-            <span class="blade-cn">无限训练</span>
-            <span class="blade-en">TRAINING</span>
-          </button>
-          <button class="bvn-blade secondary-blade" data-action="moves">
-            <span class="blade-arrow">▶</span>
-            <span class="blade-cn">出招指南</span>
-            <span class="blade-en">MOVELIST</span>
-          </button>
-        </nav>
-
-        <div class="bvn-press-hint">点击模式进入选人界面 · 方向键与 J/K/L/U/I/O 经典 4399 键位</div>
+    <!-- ==================== 2. CLEAN CHARACTER SELECT LAYER ==================== -->
+    <div class="layer" id="select">
+      <div class="sel-head">
+        <h2 id="selTitle">选一个</h2>
+        <button type="button" id="btn-form-preview" class="form-toggle">预览二段真身</button>
       </div>
-
-      <!-- ==================== SCREEN 2: 4399 BVN CHARACTER SELECT SCREEN ==================== -->
-      <div id="select-screen" class="bvn-layer hidden">
-        <div class="select-topbar">
-          <button id="btn-select-back" class="select-back-btn">◀ 返回标题</button>
-          <div class="select-heading">
-            <span class="select-heading-main">SELECT FIGHTER</span>
-            <span id="select-mode-tag" class="select-mode-tag">单人对战 · VS COM</span>
-          </div>
-          <button id="btn-toggle-form-preview" class="select-form-btn">⚡ 预览二段形态</button>
+      <div class="cards" id="char-group">
+        <button type="button" class="card" data-char="gojo" aria-pressed="true" style="--c:#0c2d48">
+          <img id="card-gojo-img" src="assets/portraits/gojo_base_bust.png" alt="五条悟">
+          <b><small id="card-gojo-sub">现代最强 · 苍/赫/茈/无量空处</small><span id="card-gojo-name">五条悟</span></b>
+        </button>
+        <button type="button" class="card" data-char="sukuna" aria-pressed="false" style="--c:#4a0d1a">
+          <img id="card-sukuna-img" src="assets/portraits/sukuna_base_bust.png" alt="两面宿傩">
+          <b><small id="card-sukuna-sub">诅咒之王 · 解/捌/灶开/伏魔御厨子</small><span id="card-sukuna-name">两面宿傩</span></b>
+        </button>
+      </div>
+      <div class="side">
+        <p id="pickInfo"></p>
+        <div id="levels" role="group" aria-label="电脑难度">
+          <button type="button" data-diff="easy" aria-pressed="false">二级</button>
+          <button type="button" data-diff="normal" aria-pressed="true">一级</button>
+          <button type="button" data-diff="hard" aria-pressed="false">特级</button>
         </div>
+        <button type="button" class="act" id="go">开战</button>
+        <button type="button" class="act" id="back">返回标题</button>
+      </div>
+    </div>
 
-        <div class="select-stage-row">
-          <!-- Left 1P Info Plate -->
-          <div class="fighter-plate left-plate">
-            <div class="plate-slot p1-slot">1P PLAYER</div>
-            <div id="sel-p1-name" class="plate-name gojo-txt">五条悟</div>
-            <div id="sel-p1-form" class="plate-form">一段：高专黑眼罩 ⇄ 二段：六眼解放</div>
-            <div id="sel-p1-skills" class="plate-skills">苍 · 赫 · 无限制茈 · 无量空处</div>
+    <!-- ==================== 3. PAUSE & MOVE LIST LAYER ==================== -->
+    <div class="layer" id="pause">
+      <div class="pwrap">
+        <div class="pcol-left">
+          <h2>暂停</h2>
+          <div class="col">
+            <button type="button" class="act" id="resume">继续</button>
+            <button type="button" class="act" id="btn-reset-form">重置形态</button>
+            <button type="button" class="act" data-quit>回到标题</button>
           </div>
-
-          <!-- Center BVN Metallic Roster Grid -->
-          <div class="roster-center">
-            <div class="roster-grid" id="char-group">
-              <button class="roster-tile active" data-char="gojo">
-                <img id="tile-gojo-img" src="assets/portraits/gojo_base_hud.png" alt="五条悟">
-                <span class="tile-label">五条悟</span>
-                <span class="tile-cursor c-p1">1P</span>
-                <span class="tile-cursor c-p2">CPU</span>
-              </button>
-              <button class="roster-tile" data-char="sukuna">
-                <img id="tile-sukuna-img" src="assets/portraits/sukuna_base_hud.png" alt="两面宿傩">
-                <span class="tile-label">两面宿傩</span>
-                <span class="tile-cursor c-p1">1P</span>
-                <span class="tile-cursor c-p2">CPU</span>
-              </button>
+        </div>
+        <div class="pcol-right">
+          <div id="moves">
+            <div>
+              <h3>五条悟 <small>一段眼罩 → J+K 六眼解放</small></h3>
+              <dl>
+                <dt>J J J / W+J</dt><dd>无下限三连（3段概率黑闪）/ 升龙挑空</dd>
+                <dt>U / W+U</dt><dd>苍（二段：追踪最大苍）/ 缩地奇袭（二段：残影踢）</dd>
+                <dt>I / S+I (1气)</dt><dd>赫（二段：回旋赫）/ 不可侵屏障（二段：反转自愈）</dd>
+                <dt>O / W+O (3气)</dt><dd>虚式「茈」（二段：无限制茈）/ 无量空处</dd>
+              </dl>
             </div>
-
-            <div class="diff-strip" id="diff-card">
-              <span class="diff-caption">AI 强度</span>
-              <div class="diff-blades" id="diff-group">
-                <button class="diff-btn" data-diff="easy">二级</button>
-                <button class="diff-btn active" data-diff="normal">一级</button>
-                <button class="diff-btn" data-diff="hard">特级</button>
-              </div>
+            <div>
+              <h3>两面宿傩 <small>一段受肉 → J+K 平安四手真身</small></h3>
+              <dl>
+                <dt>J J J / W+J</dt><dd>咒王利爪三连（3段概率黑闪）/ 逆斩挑空</dd>
+                <dt>U / W+U</dt><dd>解（二段：三连咏唱解）/ 散射解（二段：神武解天雷）</dd>
+                <dt>I / S+I (1气)</dt><dd>捌（二段：四手破防捌）/ 灶「开」（二段：热压大爆炎）</dd>
+                <dt>O / W+O (3气)</dt><dd>伏魔御厨子（二段附灶开收尾）/ 网斩（二段：世界斩）</dd>
+              </dl>
             </div>
-
-            <button id="btn-start-game" class="bvn-fight-btn">开 战  FIGHT!</button>
           </div>
-
-          <!-- Right 2P/CPU Info Plate -->
-          <div class="fighter-plate right-plate">
-            <div id="sel-p2-slot" class="plate-slot p2-slot">CPU RIVAL</div>
-            <div id="sel-p2-name" class="plate-name sukuna-txt">两面宿傩</div>
-            <div id="sel-p2-form" class="plate-form">一段：受肉和服 ⇄ 二段：平安京四手真身</div>
-            <div id="sel-p2-skills" class="plate-skills">解 · 捌 · 神武解 · 伏魔御厨子 · 世界斩</div>
-          </div>
+          <p class="tips">
+            轻攻打中后可用 <strong>L 瞬步</strong>、<strong>U / I / O</strong> 取消接连段；W+J 挑空后按 K 可追击空中连段。受击时按 <strong>L</strong> 可消耗 1 格咒力瞬步脱身！3 格满气时同时按 <strong>J+K</strong>（2P 按 <strong>1+2</strong>，手机点 <strong>觉</strong>）觉醒二段形态。<br>
+            2P 键盘：方向键移动防御，小键盘 1 2 3 4 5 6 对应 J K L U I O。
+          </p>
         </div>
       </div>
+    </div>
 
-      <!-- ==================== SCREEN 3: 4399 BVN BATTLE HUD ==================== -->
-      <div id="battle-hud" class="hidden">
-        <div class="hud-top">
-          <!-- 1P HUD -->
-          <div class="fighter-hud p1-hud">
-            <div class="portrait-frame p1-frame">
-              <canvas id="p1-portrait" width="140" height="140"></canvas>
-              <span class="player-badge p1-badge">1P</span>
-            </div>
-            <div class="bars-col">
-              <div class="name-row">
-                <span id="p1-name" class="fighter-name">五条悟</span>
-                <div id="p1-rounds" class="round-orbs">
-                  <span class="orb"></span><span class="orb"></span>
-                </div>
-              </div>
-              <div class="hp-outer skew-left">
-                <div id="p1-hp-lag" class="hp-lag"></div>
-                <div id="p1-hp-fill" class="hp-fill p1-hp"></div>
-                <div class="hp-gloss"></div>
-                <span id="p1-hp-text" class="hp-text">1000 / 1000</span>
-              </div>
-              <div class="guard-outer skew-left">
-                <div id="p1-guard-fill" class="guard-fill"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Center BVN Metallic Timer -->
-          <div class="center-hud">
-            <div class="timer-emblem">
-              <span id="hud-timer">99</span>
-            </div>
-            <div id="hud-round-label" class="round-label">ROUND 1</div>
-          </div>
-
-          <!-- 2P HUD -->
-          <div class="fighter-hud p2-hud">
-            <div class="bars-col">
-              <div class="name-row right">
-                <div id="p2-rounds" class="round-orbs">
-                  <span class="orb"></span><span class="orb"></span>
-                </div>
-                <span id="p2-name" class="fighter-name">两面宿傩</span>
-              </div>
-              <div class="hp-outer skew-right">
-                <div id="p2-hp-lag" class="hp-lag"></div>
-                <div id="p2-hp-fill" class="hp-fill p2-hp"></div>
-                <div class="hp-gloss"></div>
-                <span id="p2-hp-text" class="hp-text">1000 / 1000</span>
-              </div>
-              <div class="guard-outer skew-right">
-                <div id="p2-guard-fill" class="guard-fill"></div>
-              </div>
-            </div>
-            <div class="portrait-frame p2-frame">
-              <canvas id="p2-portrait" width="140" height="140"></canvas>
-              <span id="p2-badge" class="player-badge p2-badge">CPU</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Flaming Combo Counters -->
-        <div id="p1-combo" class="combo-box left hidden">
-          <div class="combo-num">0</div>
-          <div class="combo-label">HITS!</div>
-          <div class="combo-sub"></div>
-        </div>
-        <div id="p2-combo" class="combo-box right hidden">
-          <div class="combo-num">0</div>
-          <div class="combo-label">HITS!</div>
-          <div class="combo-sub"></div>
-        </div>
-
-        <!-- Active Domain Expansion Banner -->
-        <div id="domain-banner" class="hidden">
-          <span id="domain-banner-text">领域展开 · 无量空处</span>
-          <div class="domain-timer-bar"><div id="domain-timer-fill"></div></div>
-        </div>
-
-        <!-- Center Round / FIGHT / K.O. Banner -->
-        <div id="announce-banner" class="hidden">
-          <div id="announce-main">ROUND 1</div>
-          <div id="announce-sub">新宿决战</div>
-        </div>
-
-        <!-- Bottom BVN Slanted Cursed Energy (Qi) Bars -->
-        <div class="hud-bottom">
-          <div class="qi-panel p1-qi">
-            <div class="qi-header">
-              <span class="qi-tag">咒力 QI</span>
-              <span id="p1-transform-hint" class="transform-hint hidden">⚡ J+K 变身二段!</span>
-              <span id="p1-qi-lv" class="qi-lv">LV.1</span>
-            </div>
-            <div class="qi-segments">
-              <div class="qi-seg"><div id="p1-qi-0" class="qi-seg-fill"></div></div>
-              <div class="qi-seg"><div id="p1-qi-1" class="qi-seg-fill"></div></div>
-              <div class="qi-seg"><div id="p1-qi-2" class="qi-seg-fill"></div></div>
-            </div>
-            <div class="cd-strip">
-              <span id="p1-cd-u" class="cd-pill">U 苍</span>
-              <span id="p1-cd-i" class="cd-pill">I 赫(1气)</span>
-              <span id="p1-cd-o" class="cd-pill">O 茈/领域(3气)</span>
-            </div>
-          </div>
-
-          <div class="qi-panel p2-qi">
-            <div class="qi-header right">
-              <span id="p2-qi-lv" class="qi-lv">LV.1</span>
-              <span id="p2-transform-hint" class="transform-hint hidden">⚡ 1+2 变身二段!</span>
-              <span class="qi-tag">咒力 QI</span>
-            </div>
-            <div class="qi-segments">
-              <div class="qi-seg"><div id="p2-qi-0" class="qi-seg-fill"></div></div>
-              <div class="qi-seg"><div id="p2-qi-1" class="qi-seg-fill"></div></div>
-              <div class="qi-seg"><div id="p2-qi-2" class="qi-seg-fill"></div></div>
-            </div>
-            <div class="cd-strip right">
-              <span id="p2-cd-u" class="cd-pill">U 解</span>
-              <span id="p2-cd-i" class="cd-pill">I 捌/灶(1气)</span>
-              <span id="p2-cd-o" class="cd-pill">O 领域/网斩(3气)</span>
-            </div>
-          </div>
+    <!-- ==================== 4. CLEAN RESULT LAYER ==================== -->
+    <div class="layer" id="result">
+      <img id="rArt" src="assets/portraits/gojo_awakened_bust.png" alt="胜者立绘">
+      <div class="box">
+        <h2 id="rTitle">五条悟 胜</h2>
+        <p id="rSub">「天上天下，唯我独尊。」</p>
+        <div class="col">
+          <button type="button" class="act" id="again">再打一场</button>
+          <button type="button" class="act" data-quit>回到标题</button>
         </div>
       </div>
+    </div>
+  </main>
 
-      <!-- ==================== MATCH RESULT OVERLAY ==================== -->
-      <div id="result-screen" class="overlay-screen hidden">
-        <div class="result-panel">
-          <div id="result-eyebrow" class="result-eyebrow">VICTORY · 决战落幕</div>
-          <h2 id="result-title" class="result-title">五条悟 获胜!</h2>
-          <p id="result-quote" class="result-quote">「天上天下，唯我独尊。」</p>
-          <div class="result-actions">
-            <button id="btn-rematch" class="bvn-fight-btn">再来一局 REMATCH</button>
-            <button id="btn-back-menu" class="select-back-btn">返回标题 MENU</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- ==================== MOVE LIST MODAL ==================== -->
-      <div id="movelist-modal" class="overlay-screen hidden">
-        <div class="modal-card">
-          <div class="modal-header">
-            <h2>出招指南 · 4399 死神VS火影经典键位</h2>
-            <button id="btn-close-moves" class="close-btn">✕</button>
-          </div>
-          <div class="controls-legend">
-            <div><strong>1P：</strong><code>A/D</code> 移动 · <code>S</code> 防御 · <code>J</code> 普攻 · <code>K</code> 跳跃 · <code>L</code> 瞬步 · <code>U</code> 远攻 · <code>I</code> 必杀(1气) · <code>O</code> 奥义(3气) · <strong><code>J+K</code> 满气变身二段!</strong></div>
-            <div><strong>2P：</strong><code>←/→</code> 移动 · <code>↓</code> 防御 · 小键盘 <code>1</code> 普攻 · <code>2</code> 跳跃 · <code>3</code> 瞬步 · <code>4</code> 远攻 · <code>5</code> 必杀 · <code>6</code> 奥义 · <strong><code>1+2</code> 满气变身二段!</strong></div>
-            <div class="tip-line">⚡ <strong>BVN觉醒机制：</strong>3格咒力全满时同时按 <code>J+K</code>（2P按 <code>1+2</code>）即可觉醒变身二段，角色建模与招式按原著全面进化！（训练场按 <code>R</code> 重置一形态）</div>
-          </div>
-          <div class="moves-columns">
-            <div class="moves-col gojo-col">
-              <h3>五条悟 — 一段（黑眼罩高专）</h3>
-              <ul>
-                <li><span class="k">J·J·J / W+J</span> <strong>无下限体术连打 / 升龙踢</strong>（3段概率黑闪）</li>
-                <li><span class="k">U / W+U</span> <strong>术式顺转「苍」</strong> / <strong>缩地瞬移奇袭</strong></li>
-                <li><span class="k">I / S+I</span> <span class="cost">1气</span> <strong>术式反转「赫」</strong> / <strong>无下限·不可侵屏障</strong></li>
-                <li><span class="k">O / W+O</span> <span class="cost">3气</span> <strong>虚式「茈」</strong> / <strong>0.2秒「无量空处」</strong></li>
-              </ul>
-              <h3 class="form2-head">⚡ 二段（J+K 摘下眼罩 · 新宿六眼全开）</h3>
-              <ul>
-                <li><span class="k">U / W+U</span> <strong>苍·最大输出</strong>（追踪强吸）/ <strong>高速残影分身踢</strong></li>
-                <li><span class="k">I / S+I</span> <span class="cost">1气</span> <strong>回旋「赫」</strong>（新宿弧线追踪）/ <strong>反转术式自愈(+120HP)</strong></li>
-                <li><span class="k">O</span> <span class="cost">3气</span> <strong>无限制·虚式「茈」</strong> — 苍与赫半空碰撞，引爆紫黑超新星</li>
-                <li><span class="k">W+O</span> <span class="cost">3气</span> <strong>完全领域「无量空处」</strong> — 全屏宇宙星海，长时间定身重创</li>
-              </ul>
-            </div>
-            <div class="moves-col sukuna-col">
-              <h3>两面宿傩 — 一段（白和服受肉体）</h3>
-              <ul>
-                <li><span class="k">J·J·J / W+J</span> <strong>咒王利爪三连斩 / 逆斩挑空</strong>（3段概率黑闪）</li>
-                <li><span class="k">U / W+U</span> <strong>斩击「解」</strong>（双发）/ <strong>对空散射「解」</strong></li>
-                <li><span class="k">I / S+I</span> <span class="cost">1气</span> <strong>斩击「捌」</strong>（突进虚线网斩）/ <strong>灶「开」烈焰弓</strong></li>
-                <li><span class="k">O / W+O</span> <span class="cost">3气</span> <strong>领域「伏魔御厨子」</strong> / <strong>解·巨型斩击网</strong></li>
-              </ul>
-              <h3 class="form2-head">⚡ 二段（J+K 平安京完全受肉 · 四手双面真身）</h3>
-              <ul>
-                <li><span class="k">U / W+U</span> <strong>咏唱强化「解」</strong>（三连巨斩）/ <strong>咒具「神武解」天雷落</strong></li>
-                <li><span class="k">I / S+I</span> <span class="cost">1气</span> <strong>四手「捌」绝命撕裂</strong>（瞬破防）/ <strong>热压大爆炎·灶「开」</strong></li>
-                <li><span class="k">O</span> <span class="cost">3气</span> <strong>真·伏魔御厨子</strong> — 高密度血斩风暴 + 终焉「灶·开」熔岩收尾</li>
-                <li><span class="k">W+O</span> <span class="cost">3气</span> <strong>扩展术式「世界斩」</strong> — 咏唱龙鳞反发，无视防御撕裂空间一闪</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-    </main>
-
-    <!-- Minimal Arcade Key Strip -->
-    <footer id="arcade-strip">
-      <span><strong class="k-p1">1P</strong> <kbd>A</kbd><kbd>D</kbd>移 <kbd>S</kbd>防 <kbd>J</kbd>攻 <kbd>K</kbd>跳 <kbd>L</kbd>瞬步 <kbd>U</kbd>远 <kbd>I</kbd>杀 <kbd>O</kbd>奥义 <kbd>W+J/U/O</kbd> <kbd>S+I</kbd> <strong class="k-gold">满气 J+K 变身</strong></span>
-      <span><strong class="k-p2">2P</strong> <kbd>←</kbd><kbd>→</kbd><kbd>↓</kbd> + 小键盘 <kbd>1</kbd>~<kbd>6</kbd> (<kbd>1+2</kbd>变身)</span>
-    </footer>
+  <!-- ==================== 5. MOBILE TOUCH ARCADE CONTROLS ==================== -->
+  <div id="touch" aria-label="手机触屏按键">
+    <!-- Left D-Pad -->
+    <div class="t-pad-left">
+      <button type="button" class="t-btn t-dir" data-k="left" style="left:2.5vmin;bottom:14.5vmin" aria-label="左">←</button>
+      <button type="button" class="t-btn t-dir" data-k="right" style="left:29.5vmin;bottom:14.5vmin" aria-label="右">→</button>
+      <button type="button" class="t-btn t-dir" data-k="up" style="left:16vmin;bottom:25.5vmin" aria-label="上">上</button>
+      <button type="button" class="t-btn t-dir" data-k="down" style="left:16vmin;bottom:3.5vmin" aria-label="防御">防</button>
+    </div>
+    <!-- Right Combat Buttons -->
+    <div class="t-pad-right">
+      <button type="button" class="t-btn t-atk" data-k="attack" style="right:31vmin;bottom:4vmin" aria-label="攻击">攻</button>
+      <button type="button" class="t-btn t-jmp" data-k="jump" style="right:16.5vmin;bottom:4vmin" aria-label="跳跃">跳</button>
+      <button type="button" class="t-btn t-dash" data-k="dash" style="right:2.5vmin;bottom:8vmin" aria-label="瞬步">瞬</button>
+      <button type="button" class="t-btn t-u" data-k="ranged" style="right:29.5vmin;bottom:18.5vmin" aria-label="远攻">招</button>
+      <button type="button" class="t-btn t-i" data-k="special" style="right:15vmin;bottom:19.5vmin" aria-label="必杀">杀</button>
+      <button type="button" class="t-btn t-o" data-k="ult" style="right:2.5vmin;bottom:23vmin" aria-label="奥义">奥</button>
+      <button type="button" class="t-btn t-awaken hidden" id="touch-awaken" data-k="awaken" style="right:17vmin;bottom:34vmin" aria-label="二段变身">觉</button>
+    </div>
   </div>
 
   <script src="js/constants.js"></script>

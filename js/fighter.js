@@ -44,16 +44,27 @@ window.JJK = window.JJK || {};
       this.jkGraceTimer = 0;
       this.jkGraceKey = null; // 'attack' or 'jump'
 
-      // Status timers
+      // Status timers & smooth animation state
       this.invulnTimer = 0;
       this.dashCooldown = 0;
       this.uCooldown = 0;
       this.iCooldown = 0;
       this.hitFlashTimer = 0;
       this.guardBrokenTimer = 0;
+      this.landTimer = 0;
+      this.jumpStretchTimer = 0;
+      this.bounced = false;
+
+      // Smoothed motion curves (eliminates stiff snaps!)
+      this.visScaleX = 1;
+      this.visScaleY = 1;
+      this.visRot = 0;
+      this.visOffX = 0;
+      this.visOffY = 0;
 
       // Combo tracking
       this.comboCount = 0;
+      this.comboDamage = 0;
       this.comboTimer = 0;
       this.comboLabel = '';
     }
@@ -216,7 +227,9 @@ window.JJK = window.JJK || {};
       }
 
       if (['u', 'wu', 'i', 'si'].includes(moveKey) && move.type !== 'rct_heal_burst' && move.type !== 'infinity_barrier') {
-        game.vfx.addFloatText(this.x, this.y - 128, move.name, this.cfg.themeColor, 17);
+        game.addToast(this, move.name);
+      } else if (move.type === 'infinity_barrier' || move.type === 'rct_heal_burst') {
+        game.addToast(this, move.name);
       }
 
       return true;
@@ -271,10 +284,14 @@ window.JJK = window.JJK || {};
       if (this.guardBrokenTimer > 0) this.guardBrokenTimer--;
       if (this.jkGraceTimer > 0) this.jkGraceTimer--;
 
+      if (this.landTimer > 0) this.landTimer--;
+      if (this.jumpStretchTimer > 0) this.jumpStretchTimer--;
+
       if (this.comboTimer > 0) {
         this.comboTimer--;
         if (this.comboTimer === 0) {
           this.comboCount = 0;
+          this.comboDamage = 0;
           this.comboLabel = '';
         }
       }
@@ -287,7 +304,7 @@ window.JJK = window.JJK || {};
       }
 
       if (this.state === 'ko' || this.state === 'win') {
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
@@ -296,16 +313,36 @@ window.JJK = window.JJK || {};
         if (this.stateTimer <= 0) {
           this.state = this.onGround ? 'idle' : 'jump';
         }
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
       if (this.state === 'hitstun' || this.state === 'domainStun') {
+        // BVN / tide-vs-forge Burst Escape: press L (Dash) with 1 Qi bar while getting hit!
+        if (this.state === 'hitstun' && input.dashPressed && this.qi >= 100 && opponent && game.roundPhase === 'fight') {
+          this.qi -= 100;
+          const sheet = JJK.Sprites.getSpriteSheet(this.charId, this.transformed);
+          game.vfx.addAfterimage(sheet, 1, this.x, this.y, this.facing, this.cfg.themeColor, this.getSpriteScale());
+          game.vfx.addRing(this.x, this.y - 58, 72, '#ffffff', 5, 14);
+          this.x = Math.max(52, Math.min(JJK.STAGE_W - 52, opponent.x - opponent.facing * 72));
+          this.y = JJK.GROUND_Y;
+          this.vx = 0;
+          this.vy = 0;
+          this.onGround = true;
+          this.invulnTimer = 28;
+          this.state = 'idle';
+          this.facing = opponent.x >= this.x ? 1 : -1;
+          game.vfx.addRing(this.x, this.y - 58, 64, this.cfg.themeColor, 4, 14);
+          game.addToast(this, '瞬步·脱身');
+          this.applyPhysics(opponent, game);
+          return;
+        }
         this.stateTimer--;
         if (this.stateTimer <= 0) {
           this.state = this.onGround ? 'idle' : 'jump';
+          this.bounced = false;
         }
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
@@ -313,7 +350,7 @@ window.JJK = window.JJK || {};
       if (this.state === 'idle' || this.state === 'run' || this.state === 'jump' ||
           (this.state === 'attack' && this.moveFrame <= 5 && this.currentMoveKey === 'j1')) {
         if (this.checkTransformTrigger(input, opponent, game)) {
-          this.applyPhysics(opponent);
+          this.applyPhysics(opponent, game);
           return;
         }
       }
@@ -332,13 +369,13 @@ window.JJK = window.JJK || {};
           this.vx *= 0.4;
           this.state = this.onGround ? 'idle' : 'jump';
         }
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
       if (this.state === 'attack' && this.currentMove) {
         this.updateAttackState(input, opponent, game);
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
@@ -346,7 +383,7 @@ window.JJK = window.JJK || {};
       if (game.roundPhase !== 'fight') {
         this.vx *= 0.78;
         this.state = 'idle';
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
@@ -354,14 +391,14 @@ window.JJK = window.JJK || {};
         this.state = 'guard';
         this.vx *= 0.7;
         if (opponent) this.facing = opponent.x >= this.x ? 1 : -1;
-        this.applyPhysics(opponent);
+        this.applyPhysics(opponent, game);
         return;
       }
 
       if (input.ultPressed) {
         const key = input.up ? 'wo' : 'o';
         if (this.startAttack(key, opponent, game)) {
-          this.applyPhysics(opponent);
+          this.applyPhysics(opponent, game);
           return;
         }
       }
@@ -369,7 +406,7 @@ window.JJK = window.JJK || {};
       if (input.specialPressed) {
         const key = input.down ? 'si' : 'i';
         if (this.startAttack(key, opponent, game)) {
-          this.applyPhysics(opponent);
+          this.applyPhysics(opponent, game);
           return;
         }
       }
@@ -377,7 +414,7 @@ window.JJK = window.JJK || {};
       if (input.rangedPressed) {
         const key = input.up ? 'wu' : 'u';
         if (this.startAttack(key, opponent, game)) {
-          this.applyPhysics(opponent);
+          this.applyPhysics(opponent, game);
           return;
         }
       }
@@ -385,7 +422,7 @@ window.JJK = window.JJK || {};
       if (input.dashPressed) {
         const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
         if (this.startDash(dir, game)) {
-          this.applyPhysics(opponent);
+          this.applyPhysics(opponent, game);
           return;
         }
       }
@@ -393,7 +430,7 @@ window.JJK = window.JJK || {};
       if (input.attackPressed) {
         const key = !this.onGround ? 'airJ' : (input.up ? 'wj' : 'j1');
         if (this.startAttack(key, opponent, game)) {
-          this.applyPhysics(opponent);
+          this.applyPhysics(opponent, game);
           return;
         }
       }
@@ -402,6 +439,7 @@ window.JJK = window.JJK || {};
         this.vy = this.cfg.jumpPower;
         this.onGround = false;
         this.jumpsLeft--;
+        this.jumpStretchTimer = 8;
         this.state = 'jump';
         game.vfx.addRing(this.x, this.y - 6, 32, '#e2e8f0', 2, 10);
       }
@@ -417,7 +455,7 @@ window.JJK = window.JJK || {};
         if (this.onGround) this.state = 'idle';
       }
 
-      this.applyPhysics(opponent);
+      this.applyPhysics(opponent, game);
     }
 
     updateAttackState(input, opponent, game) {
@@ -443,6 +481,21 @@ window.JJK = window.JJK || {};
         }
         if (input.ultPressed && this.qi >= 300) {
           if (this.startAttack(input.up ? 'wo' : 'o', opponent, game)) return;
+        }
+        // Jump-chase follow-up right after landing W+J launcher!
+        if (key === 'wj' && input.jumpPressed && opponent && !opponent.onGround) {
+          this.currentMove = null;
+          this.currentMoveKey = null;
+          this.facing = opponent.x >= this.x ? 1 : -1;
+          this.vx = Math.max(-7, Math.min(7, (opponent.x - this.facing * 42 - this.x) / 10));
+          this.vy = Math.max(-14, Math.min(-7, opponent.vy - 2.5));
+          this.onGround = false;
+          this.jumpStretchTimer = 8;
+          this.state = 'jump';
+          const sheet = JJK.Sprites.getSpriteSheet(this.charId, this.transformed);
+          game.vfx.addAfterimage(sheet, 5, this.x, this.y, this.facing, this.cfg.themeColor, this.getSpriteScale());
+          game.vfx.addRing(this.x, this.y - 30, 42, this.cfg.themeColor, 3, 10);
+          return;
         }
       }
 
@@ -843,8 +896,10 @@ window.JJK = window.JJK || {};
 
       if (blocked) {
         const guardCost = hit.guardDamage || Math.max(12, Math.round(hit.damage * 0.35));
+        const chipDmg = hit.chip || 5;
         this.guard = Math.max(0, this.guard - guardCost);
-        this.hp = Math.max(1, this.hp - (hit.chip || 5));
+        this.hp = Math.max(1, this.hp - chipDmg);
+        game.onHPDrain(this, chipDmg, false, false);
         this.vx = (hit.kbX || 0) * 0.45;
         this.addQi(6);
         game.vfx.spawnHitSparks(hitX + this.facing * 18, hitY, '#94a3b8', 8, false);
@@ -855,7 +910,7 @@ window.JJK = window.JJK || {};
           this.guardBrokenTimer = 120;
           this.state = 'hitstun';
           this.stateTimer = 48;
-          game.vfx.addFloatText(this.x, this.y - 124, '破 防 !!', '#fde047', 24);
+          game.addToast(this, '破 防 !!');
           game.vfx.addRing(hitX, hitY, 85, '#fde047', 6, 16);
           game.addShake(9);
         }
@@ -867,15 +922,27 @@ window.JJK = window.JJK || {};
       const finalDmg = Math.max(4, Math.round(hit.damage * scale));
 
       this.hp = Math.max(0, this.hp - finalDmg);
-      this.hitFlashTimer = 8;
+      this.hitFlashTimer = hit.heavy ? 8 : 5;
       this.addQi(Math.min(20, Math.round(finalDmg * 0.24)));
       this.currentMove = null;
       this.currentMoveKey = null;
 
+      // Trigger juicy HP bar drain VFX (recoil, white flash, flying HP shatter shards!)
+      game.onHPDrain(this, finalDmg, !!hit.heavy, !!hit.blackFlash);
+      game.vfx.addFloatText(
+        hitX + (Math.random() - 0.5) * 26,
+        hitY - 22,
+        hit.blackFlash ? `-${finalDmg}!!` : `-${finalDmg}`,
+        hit.blackFlash ? '#ff2a55' : (hit.heavy ? '#fde047' : '#ffffff'),
+        hit.blackFlash ? 26 : (hit.heavy ? 21 : 16)
+      );
+
       if (attacker) {
+        if (attacker.comboCount === 0) attacker.comboDamage = 0;
         attacker.comboCount++;
+        attacker.comboDamage += finalDmg;
         attacker.comboTimer = 88;
-        attacker.comboLabel = hit.blackFlash ? '黑闪暴击!!' : (hit.moveName || '');
+        attacker.comboLabel = hit.blackFlash ? '黑闪暴击' : (hit.moveName || '');
       }
 
       if (hit.blackFlash) {
@@ -906,27 +973,67 @@ window.JJK = window.JJK || {};
       }
     }
 
-    applyPhysics(opponent) {
+    applyPhysics(opponent, game) {
+      const wasAir = !this.onGround;
+      const impactVy = this.vy;
       if (!this.onGround) this.vy += JJK.GRAVITY;
 
       this.x += this.vx;
       this.y += this.vy;
 
+      // Ground collision with crisp landing squash & heavy launch ground-bounce!
       if (this.y >= JJK.GROUND_Y) {
         this.y = JJK.GROUND_Y;
-        this.vy = 0;
-        this.onGround = true;
-        this.jumpsLeft = 2;
-        if (this.state === 'jump') this.state = 'idle';
-        if (this.state === 'hitstun' || this.state === 'ko') this.vx *= 0.82;
+        if (wasAir && this.state === 'hitstun' && impactVy > 8.5 && !this.bounced) {
+          this.bounced = true;
+          this.vy = -Math.min(7.8, impactVy * 0.56);
+          this.vx *= 0.65;
+          if (game) {
+            game.addShake(6);
+            game.vfx.addRing(this.x, JJK.GROUND_Y - 4, 48, '#e2e8f0', 3, 12);
+          }
+        } else {
+          if (wasAir && impactVy > 4.5 && this.state !== 'ko') {
+            this.landTimer = 7;
+            if (game) game.vfx.addRing(this.x, JJK.GROUND_Y - 2, 28, 'rgba(226,232,240,0.45)', 2, 9);
+          }
+          this.vy = 0;
+          this.onGround = true;
+          this.jumpsLeft = 2;
+          if (this.state === 'jump') this.state = 'idle';
+          if (this.state === 'hitstun' || this.state === 'ko') this.vx *= 0.82;
+        }
       }
 
-      if (this.x < 36) {
-        this.x = 36;
-        if (this.vx < 0) this.vx = 0;
-      } else if (this.x > JJK.STAGE_W - 36) {
-        this.x = JJK.STAGE_W - 36;
-        if (this.vx > 0) this.vx = 0;
+      // Arena walls with crisp wall-bounce on heavy knockback!
+      if (this.x < 38) {
+        this.x = 38;
+        if (this.state === 'hitstun' && this.vx < -8.5 && !this.bounced) {
+          this.bounced = true;
+          this.vx = -this.vx * 0.45;
+          this.vy = -7.8;
+          this.onGround = false;
+          if (game) {
+            game.addShake(8);
+            game.vfx.addRing(44, this.y - 56, 62, '#ffffff', 5, 14);
+          }
+        } else if (this.vx < 0) {
+          this.vx = 0;
+        }
+      } else if (this.x > JJK.STAGE_W - 38) {
+        this.x = JJK.STAGE_W - 38;
+        if (this.state === 'hitstun' && this.vx > 8.5 && !this.bounced) {
+          this.bounced = true;
+          this.vx = -this.vx * 0.45;
+          this.vy = -7.8;
+          this.onGround = false;
+          if (game) {
+            game.addShake(8);
+            game.vfx.addRing(JJK.STAGE_W - 44, this.y - 56, 62, '#ffffff', 5, 14);
+          }
+        } else if (this.vx > 0) {
+          this.vx = 0;
+        }
       }
 
       if (opponent && this.state !== 'dash' && opponent.state !== 'dash' && this.state !== 'ko' && opponent.state !== 'ko') {
@@ -935,7 +1042,7 @@ window.JJK = window.JJK || {};
         if (Math.abs(dx) < 44 && dy < 72) {
           const push = (44 - Math.abs(dx)) * 0.25;
           const dir = dx >= 0 ? 1 : -1;
-          this.x = Math.max(36, Math.min(JJK.STAGE_W - 36, this.x + dir * push));
+          this.x = Math.max(38, Math.min(JJK.STAGE_W - 38, this.x + dir * push));
         }
       }
     }
@@ -1375,59 +1482,96 @@ window.JJK = window.JJK || {};
         ctx.restore();
       }
 
-      // 4. BVN 60fps Micro-Animation Juice (breathing, dash lean, strike stretch, recoil, KO fall)
-      let scaleX = 1;
-      let scaleY = 1;
-      let rot = 0;
-      let offsetX = 0;
-      let offsetY = 0;
+      // 4. Smooth Fluid Combat Animation Curves (landing squash, jump stretch, anticipation, strike lunge, recoil)
+      let tScaleX = 1;
+      let tScaleY = 1;
+      let tRot = 0;
+      let tOffX = 0;
+      let tOffY = 0;
 
       if (this.state === 'ko') {
-        rot = -Math.PI * 0.47;
-        offsetY = -14;
+        tRot = -Math.PI * 0.47;
+        tOffY = -12;
       } else if (this.state === 'hitstun' || this.state === 'domainStun') {
-        offsetX = Math.sin(t * 2.1) * 4.2;
-        offsetY = Math.cos(t * 1.7) * 1.8;
-        rot = -0.07;
+        tOffX = Math.sin(t * 2.4) * 5.2;
+        tOffY = Math.cos(t * 1.9) * 2.0;
+        tRot = -0.11;
+        tScaleX = 0.94;
+        tScaleY = 1.05;
       } else if (this.state === 'dash') {
-        rot = 0.11;
-        scaleX = 1.09;
-        scaleY = 0.93;
+        tRot = 0.14;
+        tScaleX = 1.12;
+        tScaleY = 0.90;
       } else if (this.state === 'run') {
-        const stride = Math.sin(t * 0.42);
-        rot = 0.055;
-        offsetY = -Math.abs(stride) * 4.5;
-        scaleX = 1 + Math.abs(stride) * 0.035;
-        scaleY = 1 - Math.abs(stride) * 0.028;
+        const stride = Math.sin(t * 0.46);
+        tRot = 0.075 + Math.abs(this.vx) * 0.008;
+        tOffY = -Math.abs(stride) * 5.2;
+        tScaleX = 1.03 + Math.abs(stride) * 0.04;
+        tScaleY = 0.97 - Math.abs(stride) * 0.03;
       } else if (this.state === 'attack' && this.currentMove) {
         const mv = this.currentMove;
         const f = this.moveFrame;
         if (['j1', 'j2', 'j3', 'wj', 'airJ'].includes(this.currentMoveKey)) {
           if (f < mv.startup) {
-            scaleX = 0.94;
-            scaleY = 1.04;
-            offsetX = -3;
+            // Anticipation wind-up coil!
+            tScaleX = 0.91;
+            tScaleY = 1.07;
+            tOffX = -6;
+            tRot = -0.06;
           } else if (f < mv.startup + mv.active) {
-            scaleX = 1.09;
-            scaleY = 0.95;
-            offsetX = 7;
-            rot = this.currentMoveKey === 'wj' ? -0.06 : 0.05;
+            // Explosive strike follow-through!
+            tScaleX = 1.13;
+            tScaleY = 0.92;
+            tOffX = 11;
+            tRot = this.currentMoveKey === 'wj' ? -0.10 : 0.08;
+          } else {
+            tScaleX = 1.02;
+            tScaleY = 0.98;
+            tOffX = 3;
           }
         } else if (pose === 'o' || pose === 'wo') {
-          offsetY = -4 - Math.sin(t * 0.3) * 3;
-          scaleX = 1.03;
-          scaleY = 1.03;
+          tOffY = -5 - Math.sin(t * 0.3) * 3;
+          tScaleX = 1.04;
+          tScaleY = 1.04;
+        } else {
+          tScaleX = 1.05;
+          tScaleY = 0.96;
+          tOffX = 4;
         }
       } else if (this.state === 'transform') {
-        offsetX = Math.sin(t * 1.9) * 2.4;
-        offsetY = -5 - Math.sin(t * 0.35) * 3;
-        scaleX = 1.04;
-        scaleY = 1.04;
+        tOffX = Math.sin(t * 2.1) * 3.0;
+        tOffY = -6 - Math.sin(t * 0.35) * 3;
+        tScaleX = 1.06;
+        tScaleY = 1.06;
+      } else if (!this.onGround) {
+        const stretch = this.jumpStretchTimer > 0 ? 0.09 : Math.max(-0.04, Math.min(0.06, -this.vy * 0.005));
+        tScaleY = 1 + stretch;
+        tScaleX = 1 - stretch * 0.7;
+        tRot = Math.max(-0.12, Math.min(0.12, this.vx * this.facing * 0.015));
+      } else if (this.landTimer > 0) {
+        // Elastic touchdown squash!
+        const k = this.landTimer / 7;
+        tScaleX = 1 + 0.14 * k;
+        tScaleY = 1 - 0.14 * k;
       } else if (this.state === 'idle' || this.state === 'win') {
         const breath = Math.sin(t * 0.11);
-        scaleY = 1 + breath * 0.018;
-        scaleX = 1 - breath * 0.012;
+        tScaleY = 1 + breath * 0.022;
+        tScaleX = 1 - breath * 0.014;
       }
+
+      // Smooth interpolation for fluid natural anime motion!
+      const lerpAmt = (this.state === 'attack' || this.state === 'hitstun') ? 0.52 : 0.32;
+      this.visScaleX += (tScaleX - this.visScaleX) * lerpAmt;
+      this.visScaleY += (tScaleY - this.visScaleY) * lerpAmt;
+      this.visRot += (tRot - this.visRot) * lerpAmt;
+      this.visOffX += (tOffX - this.visOffX) * lerpAmt;
+      this.visOffY += (tOffY - this.visOffY) * lerpAmt;
+
+      const scaleX = this.visScaleX;
+      const scaleY = this.visScaleY;
+      const rot = this.visRot;
+      const offsetX = this.visOffX;
+      const offsetY = this.visOffY;
 
       // 5. Render Transparent 220x220 BVN Sprite Strip Frame
       if (JJK.Sprites.isReady(sheet)) {
