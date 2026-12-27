@@ -62,11 +62,17 @@ window.JJK = window.JJK || {};
       this.vfx = new JJK.VFXManager();
       this.ai = new JJK.AIController('normal');
 
-      this.mode = 'cpu';
+      this.mode = 'cpu'; // cpu, pvp, training
       this.p1Char = 'gojo';
       this.difficulty = 'normal';
+      this.previewForm2 = false;
 
+      // Screens: title -> select -> vs_splash -> battle -> result
       this.screen = 'title';
+      this.uiTick = 0;
+      this.selectAnim = 0;
+      this.vsSplash = null;
+
       this.paused = false;
       this.roundNumber = 1;
       this.roundPhase = 'intro';
@@ -90,8 +96,8 @@ window.JJK = window.JJK || {};
 
       this.cacheDOM();
       JJK.Sprites.init();
-      this.renderTitlePreviews();
       this.bindUI();
+      this.syncSelectUI();
       this.lastTime = performance.now();
       this.accum = 0;
       requestAnimationFrame((t) => this.loop(t));
@@ -101,9 +107,23 @@ window.JJK = window.JJK || {};
       this.el = {
         hud: document.getElementById('battle-hud'),
         title: document.getElementById('title-screen'),
+        select: document.getElementById('select-screen'),
         result: document.getElementById('result-screen'),
         movelist: document.getElementById('movelist-modal'),
+        btnPause: document.getElementById('btn-pause'),
         diffCard: document.getElementById('diff-card'),
+        selectModeTag: document.getElementById('select-mode-tag'),
+        btnFormPreview: document.getElementById('btn-toggle-form-preview'),
+
+        selP1Name: document.getElementById('sel-p1-name'),
+        selP1Form: document.getElementById('sel-p1-form'),
+        selP1Skills: document.getElementById('sel-p1-skills'),
+        selP2Slot: document.getElementById('sel-p2-slot'),
+        selP2Name: document.getElementById('sel-p2-name'),
+        selP2Form: document.getElementById('sel-p2-form'),
+        selP2Skills: document.getElementById('sel-p2-skills'),
+        tileGojoImg: document.getElementById('tile-gojo-img'),
+        tileSukunaImg: document.getElementById('tile-sukuna-img'),
 
         p1Portrait: document.getElementById('p1-portrait'),
         p2Portrait: document.getElementById('p2-portrait'),
@@ -152,78 +172,64 @@ window.JJK = window.JJK || {};
       };
     }
 
-    renderTitlePreviews() {
-      const drawDualPreview = (canvasId, charId) => {
-        const c = document.getElementById(canvasId);
-        const ctx = c.getContext('2d');
-        ctx.imageSmoothingEnabled = true;
-        ctx.clearRect(0, 0, c.width, c.height);
-        ctx.save();
-        ctx.globalAlpha = 0.42;
-        const form2 = JJK.Sprites.getFrame(charId, true, 'idle0');
-        ctx.drawImage(form2, 16, 0, 74, 74);
-        ctx.restore();
-        const form1 = JJK.Sprites.getFrame(charId, false, 'idle0');
-        ctx.drawImage(form1, 0, 4, 80, 80);
-      };
-      drawDualPreview('preview-gojo', 'gojo');
-      drawDualPreview('preview-sukuna', 'sukuna');
-    }
-
     bindUI() {
-      document.querySelectorAll('#mode-group .sel-btn').forEach((btn) => {
+      // Title Menu Blades -> Open BVN Character Select or Move List!
+      document.querySelectorAll('#title-menu .bvn-blade').forEach((btn) => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('#mode-group .sel-btn').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.mode = btn.dataset.mode;
-          this.el.diffCard.classList.toggle('hidden', this.mode !== 'cpu');
+          const act = btn.dataset.action;
+          if (act === 'moves') {
+            this.toggleMoveList();
+            return;
+          }
+          this.mode = act;
+          this.showSelectScreen();
         });
       });
 
-      document.querySelectorAll('#char-group .char-card').forEach((card) => {
-        card.addEventListener('click', () => {
-          document.querySelectorAll('#char-group .char-card').forEach((c) => c.classList.remove('active'));
-          card.classList.add('active');
-          this.p1Char = card.dataset.char;
+      document.getElementById('btn-select-back').addEventListener('click', () => this.showTitle());
+
+      // Toggle Form 1 <-> Form 2 Live Preview on Character Select!
+      this.el.btnFormPreview.addEventListener('click', () => {
+        this.previewForm2 = !this.previewForm2;
+        this.selectAnim = 0;
+        this.syncSelectUI();
+      });
+
+      // Roster Tile Click
+      document.querySelectorAll('#char-group .roster-tile').forEach((tile) => {
+        tile.addEventListener('click', () => {
+          this.p1Char = tile.dataset.char;
+          this.selectAnim = 0;
+          this.syncSelectUI();
         });
       });
 
-      document.querySelectorAll('#diff-group .sel-btn').forEach((btn) => {
+      // Difficulty Blades
+      document.querySelectorAll('#diff-group .diff-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('#diff-group .sel-btn').forEach((b) => b.classList.remove('active'));
+          document.querySelectorAll('#diff-group .diff-btn').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
           this.difficulty = btn.dataset.diff;
           this.ai.setDifficulty(this.difficulty);
         });
       });
 
-      document.getElementById('btn-start-game').addEventListener('click', () => this.startMatch());
-      document.getElementById('btn-rematch').addEventListener('click', () => this.startMatch());
+      // FIGHT! -> Launches BVN Pre-Fight VS Clash Splash -> Battle!
+      document.getElementById('btn-start-game').addEventListener('click', () => this.launchVSSplash());
+      document.getElementById('btn-rematch').addEventListener('click', () => this.launchVSSplash());
       document.getElementById('btn-back-menu').addEventListener('click', () => this.showTitle());
 
-      const toggleMoves = () => {
-        const wasHidden = this.el.movelist.classList.contains('hidden');
-        this.el.movelist.classList.toggle('hidden', !wasHidden);
-        if (this.screen === 'battle') {
-          this.paused = wasHidden;
-        }
-      };
-
-      document.getElementById('btn-movelist').addEventListener('click', toggleMoves);
-      document.getElementById('btn-title-moves').addEventListener('click', toggleMoves);
+      document.getElementById('btn-movelist').addEventListener('click', () => this.toggleMoveList());
       document.getElementById('btn-close-moves').addEventListener('click', () => {
         this.el.movelist.classList.add('hidden');
         this.paused = false;
       });
-      document.getElementById('btn-pause').addEventListener('click', () => {
-        if (this.screen === 'battle') this.showTitle();
-      });
+      this.el.btnPause.addEventListener('click', () => this.showTitle());
 
       window.addEventListener('keydown', (e) => {
         if (e.code === 'KeyH') {
-          toggleMoves();
+          this.toggleMoveList();
         } else if (e.code === 'KeyR' && this.screen === 'battle' && this.mode === 'training') {
-          // Quick reset forms in training mode!
           this.p1.transformed = false;
           this.p2.transformed = false;
           this.refreshFighterMeta(this.p1);
@@ -233,11 +239,67 @@ window.JJK = window.JJK || {};
           if (!this.el.movelist.classList.contains('hidden')) {
             this.el.movelist.classList.add('hidden');
             this.paused = false;
-          } else if (this.screen === 'battle') {
+          } else if (this.screen === 'select') {
+            this.showTitle();
+          } else if (this.screen === 'battle' || this.screen === 'vs_splash' || this.screen === 'result') {
             this.showTitle();
           }
         }
       });
+    }
+
+    toggleMoveList() {
+      const wasHidden = this.el.movelist.classList.contains('hidden');
+      this.el.movelist.classList.toggle('hidden', !wasHidden);
+      if (this.screen === 'battle') this.paused = wasHidden;
+    }
+
+    syncSelectUI() {
+      const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
+      const c1 = JJK.ROSTER[this.p1Char];
+      const c2 = JJK.ROSTER[p2Char];
+
+      const modeNames = {
+        cpu: '单人对战 · VS COM',
+        pvp: '双人同屏 · VS 2P',
+        training: '无限训练 · TRAINING (无限咒力)',
+      };
+      this.el.selectModeTag.textContent = modeNames[this.mode] || modeNames.cpu;
+      this.el.diffCard.classList.toggle('hidden', this.mode !== 'cpu');
+
+      this.el.btnFormPreview.classList.toggle('active', this.previewForm2);
+      this.el.btnFormPreview.textContent = this.previewForm2 ? '⚡ 当前预览：二段觉醒' : '⚡ 预览二段形态';
+
+      // Swap tile avatars cleanly when previewing Form 2!
+      const suffix = this.previewForm2 ? 'awakened' : 'base';
+      this.el.tileGojoImg.src = `assets/portraits/gojo_${suffix}_hud.png`;
+      this.el.tileSukunaImg.src = `assets/portraits/sukuna_${suffix}_hud.png`;
+
+      document.querySelectorAll('#char-group .roster-tile').forEach((tile) => {
+        const id = tile.dataset.char;
+        tile.classList.toggle('active', id === this.p1Char);
+        tile.classList.toggle('rival', id === p2Char);
+        tile.querySelector('.c-p2').textContent = this.mode === 'pvp' ? '2P' : (this.mode === 'training' ? '木桩' : 'CPU');
+      });
+
+      this.el.selP1Name.textContent = this.previewForm2 ? c1.awakenedName : c1.name;
+      this.el.selP1Name.className = `plate-name ${this.p1Char === 'gojo' ? 'gojo-txt' : 'sukuna-txt'}`;
+      this.el.selP1Form.textContent = this.p1Char === 'gojo'
+        ? (this.previewForm2 ? '二段形态：摘下眼罩 · 新宿六眼全开' : '一段：高专黑眼罩 ⇄ 满气 J+K 六眼解放')
+        : (this.previewForm2 ? '二段形态：平安京四手双面真身' : '一段：受肉和服 ⇄ 满气 J+K 四手真身');
+      this.el.selP1Skills.textContent = this.p1Char === 'gojo'
+        ? '苍 · 赫 · 反转自愈 · 无限制茈 · 无量空处'
+        : '解 · 捌 · 神武解天雷 · 伏魔御厨子 · 世界斩';
+
+      this.el.selP2Slot.textContent = this.mode === 'pvp' ? '2P PLAYER' : (this.mode === 'training' ? 'TRAINING DUMMY' : 'CPU RIVAL');
+      this.el.selP2Name.textContent = this.previewForm2 ? c2.awakenedName : c2.name;
+      this.el.selP2Name.className = `plate-name ${p2Char === 'gojo' ? 'gojo-txt' : 'sukuna-txt'}`;
+      this.el.selP2Form.textContent = p2Char === 'gojo'
+        ? (this.previewForm2 ? '二段形态：摘下眼罩 · 新宿六眼全开' : '一段：高专黑眼罩 ⇄ 满气 J+K 六眼解放')
+        : (this.previewForm2 ? '二段形态：平安京四手双面真身' : '一段：受肉和服 ⇄ 满气 J+K 四手真身');
+      this.el.selP2Skills.textContent = p2Char === 'gojo'
+        ? '苍 · 赫 · 反转自愈 · 无限制茈 · 无量空处'
+        : '解 · 捌 · 神武解天雷 · 伏魔御厨子 · 世界斩';
     }
 
     showTitle() {
@@ -245,10 +307,43 @@ window.JJK = window.JJK || {};
       this.paused = false;
       this.domain = null;
       this.cutin = null;
+      this.vsSplash = null;
+      this.uiTick = 0;
       this.el.title.classList.remove('hidden');
+      this.el.select.classList.add('hidden');
       this.el.hud.classList.add('hidden');
       this.el.result.classList.add('hidden');
       this.el.movelist.classList.add('hidden');
+      this.el.btnPause.classList.add('hidden');
+    }
+
+    showSelectScreen() {
+      this.screen = 'select';
+      this.selectAnim = 0;
+      this.syncSelectUI();
+      this.el.title.classList.add('hidden');
+      this.el.select.classList.remove('hidden');
+      this.el.hud.classList.add('hidden');
+      this.el.result.classList.add('hidden');
+      this.el.btnPause.classList.add('hidden');
+    }
+
+    launchVSSplash() {
+      // Dramatic ~1.35s 4399 BVN Pre-Fight VS Clash Splash before Round 1!
+      const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
+      this.screen = 'vs_splash';
+      this.vsSplash = {
+        p1Char: this.p1Char,
+        p2Char,
+        timer: 84,
+        maxTimer: 84,
+      };
+      this.el.title.classList.add('hidden');
+      this.el.select.classList.add('hidden');
+      this.el.result.classList.add('hidden');
+      this.el.movelist.classList.add('hidden');
+      this.el.hud.classList.add('hidden');
+      this.el.btnPause.classList.remove('hidden');
     }
 
     startMatch() {
@@ -263,9 +358,11 @@ window.JJK = window.JJK || {};
       this.screen = 'battle';
       this.paused = false;
       this.el.title.classList.add('hidden');
+      this.el.select.classList.add('hidden');
       this.el.result.classList.add('hidden');
       this.el.movelist.classList.add('hidden');
       this.el.hud.classList.remove('hidden');
+      this.el.btnPause.classList.remove('hidden');
 
       this.setupHUDMeta();
       this.startRound();
@@ -298,10 +395,18 @@ window.JJK = window.JJK || {};
 
     drawHUDPortrait(canvas, charId, transformed) {
       const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingEnabled = true;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
       const img = JJK.Sprites.getPortrait(charId, transformed);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (JJK.Sprites.isReady(img)) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      } else {
+        // Retry once loaded
+        img.addEventListener('load', () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        }, { once: true });
+      }
     }
 
     startRound() {
@@ -325,12 +430,12 @@ window.JJK = window.JJK || {};
       this.roundTimer = JJK.ROUND_TIME;
       this.timerFrames = 0;
       this.roundPhase = 'intro';
-      this.phaseTimer = 76;
+      this.phaseTimer = 72;
 
       this.el.roundLabel.textContent = this.mode === 'training' ? 'TRAINING' : `ROUND ${this.roundNumber}`;
       this.showAnnouncement(
         this.mode === 'training' ? 'TRAINING' : `ROUND ${this.roundNumber}`,
-        this.mode === 'training' ? '按 J+K 体验二段变身 · 按 R 重置形态' : '新宿人外魔境决战'
+        this.mode === 'training' ? '按 J+K 变身二段 · 按 R 重置形态' : '新宿人外魔境决战'
       );
       this.updateHUD();
     }
@@ -445,7 +550,6 @@ window.JJK = window.JJK || {};
             moveName: this.domain.isFull ? '真·伏魔御厨子' : '伏魔御厨子',
           }, this);
         }
-        // True Form Shrine finale: Detonate Thermobaric Fuga fire pillar right as Domain ends!
         if (this.domain.isFull && this.domain.timer === 18 && foe.state !== 'ko') {
           this.vfx.addFloatText(this.domain.owner.x, this.domain.owner.y - 140, '终焉·灶「开」!!', '#f97316', 26);
           this.vfx.spawnFugaPillar(this.domain.owner, foe.x, this.domain.owner.facing, this, true);
@@ -495,7 +599,24 @@ window.JJK = window.JJK || {};
     }
 
     step() {
+      this.uiTick++;
       this.stage.update();
+
+      if (this.screen === 'select') {
+        this.selectAnim++;
+        this.input.endFrame();
+        return;
+      }
+
+      if (this.screen === 'vs_splash' && this.vsSplash) {
+        this.vsSplash.timer--;
+        if (this.vsSplash.timer <= 0) {
+          this.vsSplash = null;
+          this.startMatch();
+        }
+        this.input.endFrame();
+        return;
+      }
 
       if (this.screen !== 'battle' || this.paused) {
         this.input.endFrame();
@@ -617,9 +738,7 @@ window.JJK = window.JJK || {};
         qiLv.textContent = f.transformed ? (lv >= 3 ? '二段·MAX!' : `二段 LV.${lv}`) : (lv >= 3 ? 'MAX!' : `LV.${lv}`);
         qiLv.classList.toggle('max', lv >= 3 || f.transformed);
 
-        // Pulsing J+K Transform prompt when MAX Qi & still Form 1!
-        const showTransform = f.canTransform();
-        transformHint.classList.toggle('hidden', !showTransform);
+        transformHint.classList.toggle('hidden', !f.canTransform());
 
         for (let i = 0; i < 3; i++) {
           const fill = Math.max(0, Math.min(100, f.qi - i * JJK.QI_BAR));
@@ -627,7 +746,6 @@ window.JJK = window.JJK || {};
           qiSegs[i].classList.toggle('full', fill >= 100);
         }
 
-        // Keep portrait synced with Form 1 / Form 2
         if (f.slot === 1 && this.p1PortraitForm !== f.transformed) {
           this.p1PortraitForm = f.transformed;
           this.drawHUDPortrait(portraitEl, f.charId, f.transformed);
@@ -668,6 +786,300 @@ window.JJK = window.JJK || {};
       this.el.timer.textContent = this.mode === 'training' ? '∞' : String(this.roundTimer).padStart(2, '0');
     }
 
+    // ==================== 4399 BVN DYNAMIC ANIMATED TITLE CANVAS ====================
+    renderTitleBackdrop(ctx) {
+      const W = JJK.GAME_W;
+      const H = JJK.GAME_H;
+      const t = this.uiTick;
+      const slide = Math.min(1, t / 28);
+      const ease = 1 - Math.pow(1 - slide, 3);
+      const bob = Math.sin(t * 0.045) * 6;
+
+      // Slowly panning illustrated Shinjuku battlefield
+      const panX = (JJK.STAGE_W - W) * 0.5 + Math.sin(t * 0.008) * 90;
+      this.stage.renderSkyAndDomains(ctx, panX, null);
+
+      // Dramatic cyan-left / crimson-right BVN arcade color wash
+      const wash = ctx.createLinearGradient(0, 0, W, 0);
+      wash.addColorStop(0, 'rgba(2, 132, 199, 0.36)');
+      wash.addColorStop(0.5, 'rgba(8, 6, 14, 0.55)');
+      wash.addColorStop(1, 'rgba(190, 18, 60, 0.4)');
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, W, H);
+
+      // Diagonal speedlines radiating from center clash!
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 16; i++) {
+        const ox = ((i * 80 + t * 2.5) % (W + 240)) - 120;
+        ctx.beginPath();
+        ctx.moveTo(ox, 0);
+        ctx.lineTo(ox - 160, H);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Giant Facing Anime Busts: Awakened Gojo (Left) vs Heian 4-Arm Sukuna (Right)!
+      const gojoBust = JJK.Sprites.getBust('gojo', true);
+      const sukunaBust = JJK.Sprites.getBust('sukuna', true);
+
+      if (JJK.Sprites.isReady(gojoBust)) {
+        const h = 470;
+        const w = (gojoBust.naturalWidth / gojoBust.naturalHeight) * h;
+        const gx = -120 + ease * 135;
+        ctx.save();
+        ctx.shadowColor = 'rgba(56, 189, 248, 0.75)';
+        ctx.shadowBlur = 24;
+        ctx.drawImage(gojoBust, gx, H - h + 28 + bob, w, h);
+        ctx.restore();
+      }
+
+      if (JJK.Sprites.isReady(sukunaBust)) {
+        const h = 475;
+        const w = (sukunaBust.naturalWidth / sukunaBust.naturalHeight) * h;
+        const sx = W - w + 135 - ease * 145;
+        ctx.save();
+        ctx.shadowColor = 'rgba(244, 63, 94, 0.8)';
+        ctx.shadowBlur = 26;
+        ctx.drawImage(sukunaBust, sx, H - h + 32 - bob, w, h);
+        ctx.restore();
+      }
+
+      // Blazing diagonal anime clash line slicing between Gojo & Sukuna
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.56, 0);
+      ctx.lineTo(W * 0.44, H);
+      ctx.stroke();
+      ctx.restore();
+
+      // Dark bottom cinematic gradient for crisp menu legibility
+      const vig = ctx.createLinearGradient(0, H * 0.42, 0, H);
+      vig.addColorStop(0, 'rgba(6, 6, 12, 0)');
+      vig.addColorStop(0.65, 'rgba(6, 6, 12, 0.62)');
+      vig.addColorStop(1, 'rgba(6, 6, 12, 0.92)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, H * 0.42, W, H * 0.58);
+    }
+
+    // ==================== 4399 BVN CHARACTER SELECT STAGE CANVAS ====================
+    renderSelectBackdrop(ctx) {
+      const W = JJK.GAME_W;
+      const H = JJK.GAME_H;
+      const t = this.uiTick;
+      const ease = 1 - Math.pow(1 - Math.min(1, this.selectAnim / 18), 3);
+      const bob = Math.sin(t * 0.06) * 4;
+      const p2Char = this.p1Char === 'gojo' ? 'sukuna' : 'gojo';
+
+      // Illustrated Shinjuku backdrop darkened for crisp contrast
+      this.stage.renderSkyAndDomains(ctx, (JJK.STAGE_W - W) * 0.5, null);
+      ctx.fillStyle = 'rgba(7, 8, 16, 0.62)';
+      ctx.fillRect(0, 0, W, H);
+
+      // Diagonal split aura backdrop (Left P1 Cyan vs Right P2 Crimson)
+      ctx.save();
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(W * 0.54, 0);
+      ctx.lineTo(W * 0.46, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(225, 29, 72, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(W * 0.54, 0);
+      ctx.lineTo(W, 0);
+      ctx.lineTo(W, H);
+      ctx.lineTo(W * 0.46, H);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Draw Giant 1P Bust (Left, always facing RIGHT!)
+      const b1 = JJK.Sprites.getBust(this.p1Char, this.previewForm2);
+      if (JJK.Sprites.isReady(b1)) {
+        const h = 415;
+        const w = (b1.naturalWidth / b1.naturalHeight) * h;
+        const flipLeft = this.p1Char === 'sukuna'; // Sukuna raw art faces left -> flip right for 1P!
+        ctx.save();
+        ctx.translate(-65 + ease * 85 + w * 0.5, 58 + h * 0.5 + bob);
+        if (flipLeft) ctx.scale(-1, 1);
+        ctx.shadowColor = 'rgba(56, 189, 248, 0.65)';
+        ctx.shadowBlur = 20;
+        ctx.drawImage(b1, -w * 0.5, -h * 0.5, w, h);
+        ctx.restore();
+      }
+
+      // Draw Giant 2P Bust (Right, always facing LEFT!)
+      const b2 = JJK.Sprites.getBust(p2Char, this.previewForm2);
+      if (JJK.Sprites.isReady(b2)) {
+        const h = 415;
+        const w = (b2.naturalWidth / b2.naturalHeight) * h;
+        const flipRight = p2Char === 'gojo'; // Gojo raw art faces right -> flip left for 2P!
+        ctx.save();
+        ctx.translate(W - w + 65 - ease * 85 + w * 0.5, 58 + h * 0.5 - bob);
+        if (flipRight) ctx.scale(-1, 1);
+        ctx.shadowColor = 'rgba(244, 63, 94, 0.65)';
+        ctx.shadowBlur = 20;
+        ctx.drawImage(b2, -w * 0.5, -h * 0.5, w, h);
+        ctx.restore();
+      }
+
+      // Live Animated BVN Pixel-Art Sprites standing near center-left & center-right!
+      const drawMiniSprite = (charId, cx, cy, facing) => {
+        const sheet = JJK.Sprites.getSpriteSheet(charId, this.previewForm2);
+        if (!JJK.Sprites.isReady(sheet)) return;
+        const fSize = JJK.Sprites.FRAME_SIZE;
+        const scale = 0.68;
+        const breathe = 1 + Math.sin(t * 0.1) * 0.025;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(facing, breathe);
+        ctx.drawImage(sheet, 0, 0, fSize, fSize, -fSize * 0.5 * scale, -JJK.Sprites.FOOT_Y * scale, fSize * scale, fSize * scale);
+        ctx.restore();
+      };
+      drawMiniSprite(this.p1Char, W * 0.28, 395, 1);
+      drawMiniSprite(p2Char, W * 0.72, 395, -1);
+    }
+
+    // ==================== EXPLOSIVE PRE-FIGHT BVN VS CLASH SPLASH ====================
+    renderVSSplash(ctx) {
+      const s = this.vsSplash;
+      if (!s) return;
+      const W = JJK.GAME_W;
+      const H = JJK.GAME_H;
+      const p = 1 - s.timer / s.maxTimer;
+      const slam = Math.min(1, p * 4.2);
+      const ease = 1 - Math.pow(1 - slam, 4);
+      const shake = (p > 0.2 && p < 0.42) ? (Math.random() - 0.5) * 16 : 0;
+
+      ctx.save();
+      ctx.translate(shake, shake * 0.6);
+      ctx.fillStyle = '#05050a';
+      ctx.fillRect(-20, -20, W + 40, H + 40);
+
+      // Left Cyan & Right Crimson Diagonal Slash Panels
+      ctx.fillStyle = '#07223d';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(W * 0.58, 0);
+      ctx.lineTo(W * 0.42, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#3b0714';
+      ctx.beginPath();
+      ctx.moveTo(W * 0.58, 0);
+      ctx.lineTo(W, 0);
+      ctx.lineTo(W, H);
+      ctx.lineTo(W * 0.42, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // High-energy anime speedlines!
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 22; i++) {
+        const y = (i / 22) * H;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y + (i % 2 === 0 ? -36 : 36));
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Slam Giant 1P Bust from Left
+      const b1 = JJK.Sprites.getBust(s.p1Char, false);
+      if (JJK.Sprites.isReady(b1)) {
+        const h = 480;
+        const w = (b1.naturalWidth / b1.naturalHeight) * h;
+        const flip = s.p1Char === 'sukuna';
+        ctx.save();
+        ctx.translate(-340 + ease * 380 + w * 0.5, H - h + 45 + h * 0.5);
+        if (flip) ctx.scale(-1, 1);
+        ctx.drawImage(b1, -w * 0.5, -h * 0.5, w, h);
+        ctx.restore();
+      }
+
+      // Slam Giant 2P Bust from Right
+      const b2 = JJK.Sprites.getBust(s.p2Char, false);
+      if (JJK.Sprites.isReady(b2)) {
+        const h = 480;
+        const w = (b2.naturalWidth / b2.naturalHeight) * h;
+        const flip = s.p2Char === 'gojo';
+        ctx.save();
+        ctx.translate(W - w + 340 - ease * 380 + w * 0.5, H - h + 45 + h * 0.5);
+        if (flip) ctx.scale(-1, 1);
+        ctx.drawImage(b2, -w * 0.5, -h * 0.5, w, h);
+        ctx.restore();
+      }
+
+      // Blazing Center Diagonal Clash Seam
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.58, 0);
+      ctx.lineTo(W * 0.42, H);
+      ctx.stroke();
+
+      // Giant Metallic Fiery VS Emblem crashing in!
+      const vsScale = p < 0.25 ? (2.6 - (p / 0.25) * 1.6) : 1.0 + Math.sin(p * 18) * 0.03;
+      ctx.save();
+      ctx.translate(W * 0.5, H * 0.48);
+      ctx.scale(vsScale, vsScale);
+      ctx.font = '900 italic 112px "Impact", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText('VS', 0, 0);
+      const vg = ctx.createLinearGradient(0, -55, 0, 55);
+      vg.addColorStop(0, '#fef9c3');
+      vg.addColorStop(0.45, '#f97316');
+      vg.addColorStop(1, '#dc2626');
+      ctx.fillStyle = vg;
+      ctx.fillText('VS', 0, 0);
+      ctx.restore();
+
+      // Fighter Name Banners at Bottom Corners
+      const n1 = JJK.ROSTER[s.p1Char].name;
+      const n2 = JJK.ROSTER[s.p2Char].name;
+      ctx.font = '900 italic 42px "Microsoft YaHei", sans-serif';
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#000';
+      ctx.textAlign = 'left';
+      ctx.strokeText(n1, 36, H - 36);
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillText(n1, 36, H - 36);
+
+      ctx.textAlign = 'right';
+      ctx.strokeText(n2, W - 36, H - 36);
+      ctx.fillStyle = '#fecdd3';
+      ctx.fillText(n2, W - 36, H - 36);
+
+      // Flash on VS impact & exit fade
+      if (p > 0.22 && p < 0.34) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.34 - p) * 5})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+      if (p > 0.86) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${(p - 0.86) / 0.14})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+    }
+
+    // ==================== BVN ULTIMATE & AWAKENING CUT-IN OVERLAY ====================
     renderCutinOverlay(ctx) {
       if (!this.cutin) return;
       const c = this.cutin;
@@ -677,53 +1089,69 @@ window.JJK = window.JJK || {};
       const slideIn = Math.min(1, progress * 5.2);
 
       ctx.save();
-      ctx.fillStyle = c.isTransform ? 'rgba(4, 6, 16, 0.86)' : 'rgba(3, 5, 12, 0.78)';
+      ctx.fillStyle = c.isTransform ? 'rgba(4, 5, 14, 0.86)' : 'rgba(3, 4, 12, 0.78)';
       ctx.fillRect(0, 0, W, H);
 
-      const bandY = H * 0.32;
-      const bandH = 166;
+      const bandY = H * 0.31;
+      const bandH = 168;
       const theme = c.isTransform ? '#fde047' : (c.charId === 'gojo' ? '#38bdf8' : '#f43f5e');
-      const accent = c.charId === 'gojo' ? '#4c1d95' : '#991b1b';
+      const accent = c.charId === 'gojo' ? '#1e3a8a' : '#7f1d1d';
 
       const grad = ctx.createLinearGradient(0, bandY, W, bandY + bandH);
-      grad.addColorStop(0, '#070912');
+      grad.addColorStop(0, '#05060d');
       grad.addColorStop(0.5, accent);
-      grad.addColorStop(1, '#070912');
+      grad.addColorStop(1, '#05060d');
       ctx.fillStyle = grad;
       ctx.fillRect(0, bandY, W, bandH);
+
+      // Speedlines inside cutin band
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 12; i++) {
+        const ly = bandY + (i / 12) * bandH;
+        ctx.beginPath();
+        ctx.moveTo(0, ly);
+        ctx.lineTo(W, ly);
+        ctx.stroke();
+      }
 
       ctx.fillStyle = theme;
       ctx.fillRect(0, bandY, W, 5);
       ctx.fillRect(0, bandY + bandH - 5, W, 5);
 
-      // Dramatic cel-shaded anime close-up cut-in banner!
+      // Authentic MAPPA Anime Eye/Face Close-Up Cut-in PNG!
       const banner = JJK.Sprites.getCutin(c.charId, c.transformed);
-      const drawW = 420;
-      const drawH = 156;
-      const startX = c.fighter.slot === 1 ? -drawW : W;
-      const targetX = c.fighter.slot === 1 ? 30 : W - drawW - 30;
-      const bx = startX + (targetX - startX) * slideIn;
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(banner, bx, bandY + 5, drawW, drawH);
+      if (JJK.Sprites.isReady(banner)) {
+        const drawW = 436;
+        const drawH = 158;
+        const startX = c.fighter.slot === 1 ? -drawW : W;
+        const targetX = c.fighter.slot === 1 ? 26 : W - drawW - 26;
+        const bx = startX + (targetX - startX) * slideIn;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, bandY + 5, W, bandH - 10);
+        ctx.clip();
+        ctx.drawImage(banner, bx, bandY + 5, drawW, drawH);
+        ctx.restore();
+      }
 
-      // Tag + Title + Subtitle
-      const textX = c.fighter.slot === 1 ? 470 : 42;
+      const textX = c.fighter.slot === 1 ? 476 : 36;
       ctx.textAlign = 'left';
       if (c.isTransform) {
         ctx.font = '900 14px "Microsoft YaHei", sans-serif';
         ctx.fillStyle = '#fde047';
-        ctx.fillText('⚡ AWAKENING · 二段变身觉醒 ⚡', textX, bandY + 38);
+        ctx.fillText('⚡ AWAKENING · 二段变身觉醒 ⚡', textX, bandY + 40);
       }
       ctx.font = '900 italic 38px "Microsoft YaHei", sans-serif';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 7;
       ctx.strokeStyle = '#000000';
-      ctx.strokeText(c.title, textX, bandY + 86);
+      ctx.strokeText(c.title, textX, bandY + 90);
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(c.title, textX, bandY + 86);
+      ctx.fillText(c.title, textX, bandY + 90);
 
-      ctx.font = '700 17px "Microsoft YaHei", sans-serif';
+      ctx.font = '800 17px "Microsoft YaHei", sans-serif';
       ctx.fillStyle = c.charId === 'gojo' ? '#bae6fd' : '#fecdd3';
-      ctx.fillText(c.subtitle, textX + 2, bandY + 124);
+      ctx.fillText(c.subtitle, textX + 2, bandY + 128);
       ctx.restore();
     }
 
@@ -731,15 +1159,23 @@ window.JJK = window.JJK || {};
       const ctx = this.ctx;
       ctx.clearRect(0, 0, JJK.GAME_W, JJK.GAME_H);
 
-      this.stage.renderSkyAndDomains(ctx, this.camX, this.domain);
-
       if (this.screen === 'title') {
-        ctx.save();
-        ctx.translate(-this.camX, 0);
-        this.stage.renderWorldGround(ctx, null);
-        ctx.restore();
+        this.renderTitleBackdrop(ctx);
         return;
       }
+
+      if (this.screen === 'select') {
+        this.renderSelectBackdrop(ctx);
+        return;
+      }
+
+      if (this.screen === 'vs_splash') {
+        this.renderVSSplash(ctx);
+        return;
+      }
+
+      // Battle / Result Stage Rendering
+      this.stage.renderSkyAndDomains(ctx, this.camX, this.domain);
 
       const sx = this.shakeMag > 0 ? (Math.random() - 0.5) * this.shakeMag * 2 : 0;
       const sy = this.shakeMag > 0 ? (Math.random() - 0.5) * this.shakeMag * 2 : 0;

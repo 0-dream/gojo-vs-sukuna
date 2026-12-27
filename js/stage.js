@@ -1,47 +1,49 @@
 window.JJK = window.JJK || {};
 
 (function (JJK) {
-  // Shinjuku Decisive Battle Stage + High-Craft Anime Unlimited Void & Malevolent Shrine Renderers
+  // Widescreen 16:9 Anime Stage & Domain Renderer (Shinjuku, Unlimited Void, Malevolent Shrine)
   class Stage {
     constructor() {
       this.time = 0;
+
+      // Drifting world-space battle embers / cosmic sparks
       this.embers = [];
-      for (let i = 0; i < 52; i++) {
+      for (let i = 0; i < 64; i++) {
         this.embers.push({
           x: Math.random() * JJK.STAGE_W,
-          y: Math.random() * JJK.GROUND_Y,
-          vx: -0.4 - Math.random() * 0.55,
-          vy: -0.22 - Math.random() * 0.55,
-          size: 2 + Math.floor(Math.random() * 3),
+          y: Math.random() * (JJK.GROUND_Y + 30),
+          vx: -0.35 - Math.random() * 0.65,
+          vy: -0.25 - Math.random() * 0.7,
+          size: 1.8 + Math.random() * 2.8,
           phase: Math.random() * Math.PI * 2,
+          bright: i % 3 === 0,
         });
       }
+
+      // Cosmic stars & drifting information motes for Unlimited Void
       this.stars = [];
-      for (let i = 0; i < 160; i++) {
+      for (let i = 0; i < 120; i++) {
         this.stars.push({
           x: Math.random() * JJK.GAME_W,
-          y: Math.random() * JJK.GAME_H,
-          r: 1 + Math.random() * 2.4,
+          y: Math.random() * (JJK.GROUND_Y + 10),
+          r: 0.9 + Math.random() * 2.1,
           twinkle: Math.random() * Math.PI * 2,
+          speed: 0.04 + Math.random() * 0.06,
           col: i % 4 === 0 ? '#c084fc' : (i % 3 === 0 ? '#7dd3fc' : '#ffffff'),
         });
       }
-      this.farBuildings = [];
-      let bx = -100;
-      while (bx < JJK.STAGE_W + 200) {
-        const w = 54 + Math.floor(Math.random() * 75);
-        const h = 110 + Math.floor(Math.random() * 210);
-        const ruined = Math.random() > 0.4;
-        this.farBuildings.push({ x: bx, w, h, ruined });
-        bx += w + 8 + Math.floor(Math.random() * 18);
-      }
-      this.midBuildings = [];
-      bx = -80;
-      while (bx < JJK.STAGE_W + 180) {
-        const w = 72 + Math.floor(Math.random() * 92);
-        const h = 80 + Math.floor(Math.random() * 150);
-        this.midBuildings.push({ x: bx, w, h, crack: Math.random() > 0.25 });
-        bx += w + 24 + Math.floor(Math.random() * 44);
+
+      // Drifting low atmospheric mist puffs
+      this.mists = [];
+      for (let i = 0; i < 10; i++) {
+        this.mists.push({
+          x: Math.random() * (JJK.GAME_W + 300) - 150,
+          y: 350 + Math.random() * 115,
+          rx: 130 + Math.random() * 150,
+          ry: 24 + Math.random() * 28,
+          vx: 0.25 + Math.random() * 0.45,
+          alpha: 0.06 + Math.random() * 0.07,
+        });
       }
     }
 
@@ -49,338 +51,353 @@ window.JJK = window.JJK || {};
       this.time++;
       for (const e of this.embers) {
         e.x += e.vx;
-        e.y += e.vy + Math.sin(this.time * 0.04 + e.phase) * 0.25;
+        e.y += e.vy + Math.sin(this.time * 0.04 + e.phase) * 0.28;
         if (e.x < 0) e.x = JJK.STAGE_W;
-        if (e.y < 0) e.y = JJK.GROUND_Y - 10;
+        if (e.y < -10) {
+          e.y = JJK.GROUND_Y + 15;
+          e.x = Math.random() * JJK.STAGE_W;
+        }
       }
+      for (const m of this.mists) {
+        m.x += m.vx;
+        if (m.x - m.rx > JJK.GAME_W + 60) {
+          m.x = -m.rx - 40;
+        }
+      }
+    }
+
+    drawParallaxArtwork(ctx, img, camX, drawYOffset, fallbackFn) {
+      const W = JJK.GAME_W;
+      const H = JJK.GAME_H;
+      const maxCam = Math.max(1, JJK.STAGE_W - W); // 520px
+      const camRatio = Math.max(0, Math.min(1, camX / maxCam));
+
+      if (JJK.Sprites.isReady(img)) {
+        // 16:9 oversized draw rect for silky horizontal parallax across the 1480px arena
+        const drawW = 1136;
+        const drawH = 639; // 1136 / 639 = 16:9
+        const panRange = drawW - W; // 176px
+        const dx = -camRatio * panRange;
+        const dy = drawYOffset;
+
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, dx, dy, drawW, drawH);
+        ctx.restore();
+        return { dx, dy, drawW, drawH, camRatio };
+      }
+
+      if (fallbackFn) fallbackFn(ctx, W, H);
+      return { dx: 0, dy: 0, drawW: W, drawH: H, camRatio };
+    }
+
+    renderVignette(ctx, edgeColor) {
+      const W = JJK.GAME_W;
+      const H = JJK.GAME_H;
+      const vig = ctx.createRadialGradient(W * 0.5, H * 0.46, W * 0.24, W * 0.5, H * 0.5, W * 0.72);
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vig.addColorStop(0.7, 'rgba(0, 0, 0, 0.14)');
+      vig.addColorStop(1, edgeColor || 'rgba(4, 5, 14, 0.54)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
     }
 
     renderSkyAndDomains(ctx, camX, domain) {
       const W = JJK.GAME_W;
       const H = JJK.GAME_H;
+      const t = this.time;
 
+      // ==================== 1. UNLIMITED VOID (无量空处) ====================
       if (domain && domain.type === 'void') {
-        // ==================== 领域展开「无量空处」 UNLIMITED VOID ====================
-        const cx = W * 0.5;
-        const cy = H * 0.42;
-        const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, W * 0.72);
-        grad.addColorStop(0, '#01030a');
-        grad.addColorStop(0.18, '#020617');
-        grad.addColorStop(0.24, '#ffffff');
-        grad.addColorStop(0.32, '#38bdf8');
-        grad.addColorStop(0.55, '#4c1d95');
-        grad.addColorStop(0.82, '#170b33');
-        grad.addColorStop(1, '#020308');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, W, H);
+        const img = JJK.Sprites.getStage('void');
+        const layout = this.drawParallaxArtwork(ctx, img, camX, -48, (c, w, h) => {
+          const g = c.createRadialGradient(w * 0.5, h * 0.4, 20, w * 0.5, h * 0.4, w * 0.72);
+          g.addColorStop(0, '#020617');
+          g.addColorStop(0.26, '#38bdf8');
+          g.addColorStop(0.55, '#3b0764');
+          g.addColorStop(1, '#020308');
+          c.fillStyle = g;
+          c.fillRect(0, 0, w, h);
+        });
 
+        // Black hole center tracks the parallaxed artwork cleanly
+        const cx = layout.dx + layout.drawW * 0.5;
+        const cy = layout.dy + layout.drawH * 0.415;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Pulsing cosmic corona around event horizon
+        const pulse = 1 + Math.sin(t * 0.06) * 0.06;
+        const halo = ctx.createRadialGradient(cx, cy, 56, cx, cy, 210 * pulse);
+        halo.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        halo.addColorStop(0.32, 'rgba(224, 242, 254, 0.28)');
+        halo.addColorStop(0.54, 'rgba(56, 189, 248, 0.22)');
+        halo.addColorStop(0.78, 'rgba(168, 85, 247, 0.14)');
+        halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 210 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Animated rotating tilted accretion light rings
         ctx.save();
         ctx.translate(cx, cy);
-        for (let i = 0; i < 36; i++) {
-          const ang = (i / 36) * Math.PI * 2 + this.time * 0.005;
-          ctx.strokeStyle = i % 2 === 0 ? 'rgba(224, 242, 254, 0.28)' : 'rgba(192, 132, 252, 0.22)';
-          ctx.lineWidth = i % 4 === 0 ? 3.5 : 1.5;
+        for (let r = 0; r < 3; r++) {
+          const rot = (r === 0 ? -0.14 : (r === 1 ? 0.12 : 0)) + Math.sin(t * 0.015 + r) * 0.05;
+          const rx = (155 + r * 46) * pulse;
+          const ry = 24 + r * 11;
+          ctx.save();
+          ctx.rotate(rot);
+          ctx.strokeStyle = r === 0
+            ? 'rgba(224, 242, 254, 0.52)'
+            : (r === 1 ? 'rgba(56, 189, 248, 0.36)' : 'rgba(192, 132, 252, 0.3)');
+          ctx.lineWidth = r === 0 ? 2.6 : 1.8;
           ctx.beginPath();
-          ctx.moveTo(Math.cos(ang) * 88, Math.sin(ang) * 88);
-          ctx.lineTo(Math.cos(ang + 0.22) * 580, Math.sin(ang + 0.22) * 580);
+          const a0 = t * (0.018 + r * 0.008) * (r % 2 === 0 ? 1 : -1);
+          ctx.ellipse(0, 0, rx, ry, 0, a0, a0 + Math.PI * 1.45);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Rotating radial lensing streaks
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2 + t * 0.0045;
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(186, 230, 253, 0.16)' : 'rgba(192, 132, 252, 0.14)';
+          ctx.lineWidth = i % 4 === 0 ? 2.2 : 1.1;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * 92, Math.sin(ang) * 92);
+          ctx.lineTo(Math.cos(ang + 0.14) * 320, Math.sin(ang + 0.14) * 320);
           ctx.stroke();
         }
-        // Double luminous tilted cosmic accretion disk
-        ctx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
-        ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 195, 38, -0.16, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(168, 85, 247, 0.65)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 235, 50, -0.16, 0, Math.PI * 2);
-        ctx.stroke();
-        // Black hole event horizon
-        ctx.fillStyle = '#02040a';
-        ctx.beginPath();
-        ctx.arc(0, 0, 80, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 82 + Math.sin(this.time * 0.08) * 2.5, 0, Math.PI * 2);
-        ctx.stroke();
         ctx.restore();
 
+        // Twinkling cosmic stars
         for (const s of this.stars) {
-          const a = 0.35 + 0.65 * Math.abs(Math.sin(this.time * 0.06 + s.twinkle));
+          const a = 0.2 + 0.7 * Math.abs(Math.sin(t * s.speed + s.twinkle));
           ctx.globalAlpha = a;
           ctx.fillStyle = s.col;
-          ctx.fillRect(Math.round(s.x), Math.round(s.y), Math.ceil(s.r), Math.ceil(s.r));
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        this.renderVignette(ctx, 'rgba(6, 10, 32, 0.56)');
         return;
       }
 
+      // ==================== 2. MALEVOLENT SHRINE (伏魔御厨子) ====================
       if (domain && domain.type === 'shrine') {
-        // ==================== 领域展开「伏魔御厨子」 ORNATE ANIME MALEVOLENT SHRINE ====================
-        const grad = ctx.createLinearGradient(0, 0, 0, H);
-        grad.addColorStop(0, '#0c0104');
-        grad.addColorStop(0.45, '#3b070c');
-        grad.addColorStop(0.78, '#881337');
-        grad.addColorStop(1, '#1a0408');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, W, H);
+        const img = JJK.Sprites.getStage('shrine');
+        const layout = this.drawParallaxArtwork(ctx, img, camX, -62, (c, w, h) => {
+          const g = c.createLinearGradient(0, 0, 0, h);
+          g.addColorStop(0, '#0c0104');
+          g.addColorStop(0.55, '#450a14');
+          g.addColorStop(1, '#1a0408');
+          c.fillStyle = g;
+          c.fillRect(0, 0, w, h);
+        });
 
-        const pulse = 1 + Math.sin(this.time * 0.07) * 0.04;
-        const cx = W * 0.5 - (camX - (JJK.STAGE_W - W) / 2) * 0.25;
-        const baseY = JJK.GROUND_Y + 4;
-
-        // Blood-moon halo
-        ctx.fillStyle = 'rgba(220, 38, 38, 0.24)';
-        ctx.beginPath();
-        ctx.arc(cx, 220, 230 * pulse, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
-        ctx.beginPath();
-        ctx.arc(cx, 220, 162 * pulse, 0, Math.PI * 2);
-        ctx.fill();
+        const shrineX = layout.dx + layout.drawW * 0.5;
+        const mawY = layout.dy + layout.drawH * 0.55;
+        const eclipseX = layout.dx + layout.drawW * 0.635;
+        const eclipseY = layout.dy + layout.drawH * 0.14;
+        const pulse = 0.72 + 0.28 * Math.sin(t * 0.085);
 
         ctx.save();
-        // Ornate stepped temple platform
-        ctx.fillStyle = '#140509';
-        ctx.fillRect(cx - 205, baseY - 24, 410, 28);
-        ctx.fillStyle = '#290a12';
-        ctx.fillRect(cx - 170, baseY - 46, 340, 24);
-        ctx.strokeStyle = '#7f1d1d';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx - 170, baseY - 46, 340, 24);
+        ctx.globalCompositeOperation = 'lighter';
 
-        // Sculpted Bone Skulls lining Shrine Base
-        for (let sx = -150; sx <= 150; sx += 30) {
-          ctx.fillStyle = '#e5dcd2';
-          ctx.beginPath();
-          ctx.arc(cx + sx, baseY - 33, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#0b0204';
-          ctx.fillRect(cx + sx - 4, baseY - 34, 2.5, 2.5);
-          ctx.fillRect(cx + sx + 1.5, baseY - 34, 2.5, 2.5);
-        }
-
-        // Flanking Demon Torii Columns
-        ctx.fillStyle = '#24080e';
-        ctx.strokeStyle = '#0b0204';
-        ctx.lineWidth = 2.5;
-        ctx.fillRect(cx - 196, baseY - 138, 22, 114);
-        ctx.strokeRect(cx - 196, baseY - 138, 22, 114);
-        ctx.fillRect(cx + 174, baseY - 138, 22, 114);
-        ctx.strokeRect(cx + 174, baseY - 138, 22, 114);
-
-        // Sanctuary Body & Gaping Demonic Shrine Maw
-        ctx.fillStyle = '#2c0a12';
-        ctx.fillRect(cx - 144, baseY - 144, 288, 100);
-        ctx.strokeRect(cx - 144, baseY - 144, 288, 100);
-        ctx.fillStyle = '#070103';
+        // Pulsing blood-eclipse corona glow
+        const ec = ctx.createRadialGradient(eclipseX, eclipseY, 16, eclipseX, eclipseY, 165 * (0.94 + pulse * 0.08));
+        ec.addColorStop(0, `rgba(254, 202, 202, ${0.22 * pulse})`);
+        ec.addColorStop(0.38, `rgba(239, 68, 68, ${0.32 * pulse})`);
+        ec.addColorStop(0.75, `rgba(153, 27, 27, ${0.14 * pulse})`);
+        ec.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = ec;
         ctx.beginPath();
-        ctx.roundRect ? ctx.roundRect(cx - 80, baseY - 124, 160, 76, 12) : ctx.rect(cx - 80, baseY - 124, 160, 76);
+        ctx.arc(eclipseX, eclipseY, 175, 0, Math.PI * 2);
         ctx.fill();
 
-        // Glowing crimson inner eyes (4 eyes for True Form!)
-        ctx.fillStyle = '#ff1e42';
+        // Pulsing hellfire glow breathing from the shrine's gaping maw & base
+        const hell = ctx.createRadialGradient(shrineX, mawY + 25, 18, shrineX, mawY + 25, 320);
+        hell.addColorStop(0, `rgba(255, 30, 66, ${0.34 * pulse})`);
+        hell.addColorStop(0.45, `rgba(185, 28, 28, ${0.24 * pulse})`);
+        hell.addColorStop(0.8, `rgba(127, 29, 29, ${0.1 * pulse})`);
+        hell.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = hell;
         ctx.beginPath();
-        ctx.ellipse(cx - 34, baseY - 94, 13, 4.5, 0.15, 0, Math.PI * 2);
-        ctx.ellipse(cx + 34, baseY - 94, 13, 4.5, -0.15, 0, Math.PI * 2);
+        ctx.arc(shrineX, mawY + 25, 320, 0, Math.PI * 2);
         ctx.fill();
-        if (domain.isFull) {
-          ctx.beginPath();
-          ctx.ellipse(cx - 28, baseY - 80, 10, 3.2, 0.1, 0, Math.PI * 2);
-          ctx.ellipse(cx + 28, baseY - 80, 10, 3.2, -0.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
 
-        // Sharp pointed ivory fangs lining maw
-        ctx.fillStyle = '#f8fafc';
-        for (let f = -64; f <= 64; f += 16) {
-          ctx.beginPath();
-          ctx.moveTo(cx + f - 5, baseY - 124);
-          ctx.lineTo(cx + f, baseY - 104);
-          ctx.lineTo(cx + f + 5, baseY - 124);
-          ctx.closePath();
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(cx + f - 5, baseY - 48);
-          ctx.lineTo(cx + f, baseY - 66);
-          ctx.lineTo(cx + f + 5, baseY - 48);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        // Sweeping Curved Pagoda Roof Tier 1
-        const drawPagodaRoof = (yBot, halfW, peakH, trimCol) => {
-          ctx.beginPath();
-          ctx.moveTo(cx - halfW - 36, yBot - 22);
-          ctx.quadraticCurveTo(cx - halfW * 0.72, yBot - 10, cx - halfW * 0.56, yBot - peakH);
-          ctx.lineTo(cx + halfW * 0.56, yBot - peakH);
-          ctx.quadraticCurveTo(cx + halfW * 0.72, yBot - 10, cx + halfW + 36, yBot - 22);
-          ctx.quadraticCurveTo(cx + halfW * 0.9, yBot + 4, cx + halfW, yBot);
-          ctx.lineTo(cx - halfW, yBot);
-          ctx.quadraticCurveTo(cx - halfW * 0.9, yBot + 4, cx - halfW - 36, yBot - 22);
-          ctx.closePath();
-          ctx.fillStyle = '#140408';
-          ctx.fill();
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = trimCol;
-          ctx.stroke();
-        };
-        drawPagodaRoof(baseY - 134, 224, 68, '#991b1b');
-        drawPagodaRoof(baseY - 196, 166, 62, '#7f1d1d');
-
-        // Sculpted Ornate Demon Bull-Skull Crest & Sweeping Ivory Horns!
-        ctx.fillStyle = '#ede5dc';
-        ctx.strokeStyle = '#120508';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(cx - 26, baseY - 284);
-        ctx.lineTo(cx + 26, baseY - 284);
-        ctx.lineTo(cx + 20, baseY - 252);
-        ctx.lineTo(cx, baseY - 244);
-        ctx.lineTo(cx - 20, baseY - 252);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        // Skull glowing crimson eye sockets
-        ctx.fillStyle = '#090204';
-        ctx.beginPath();
-        ctx.ellipse(cx - 11, baseY - 268, 6.5, 5, 0.2, 0, Math.PI * 2);
-        ctx.ellipse(cx + 11, baseY - 268, 6.5, 5, -0.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ff1e42';
-        ctx.beginPath();
-        ctx.arc(cx - 11, baseY - 268, 2.5, 0, Math.PI * 2);
-        ctx.arc(cx + 11, baseY - 268, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-        // Curved Sweeping Bull Horns!
-        const drawHorn = (dir) => {
-          ctx.beginPath();
-          ctx.moveTo(cx + dir * 24, baseY - 278);
-          ctx.quadraticCurveTo(cx + dir * 64, baseY - 276, cx + dir * 74, baseY - 306);
-          ctx.quadraticCurveTo(cx + dir * 56, baseY - 290, cx + dir * 24, baseY - 286);
-          ctx.closePath();
-          ctx.fillStyle = '#f8fafc';
-          ctx.fill();
-          ctx.stroke();
-        };
-        drawHorn(-1);
-        drawHorn(1);
+        // Rising crimson heat-haze curtains
+        const bottomGlow = ctx.createLinearGradient(0, JJK.GROUND_Y - 120, 0, H);
+        bottomGlow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        bottomGlow.addColorStop(0.6, `rgba(220, 38, 38, ${0.16 * pulse})`);
+        bottomGlow.addColorStop(1, `rgba(127, 29, 29, ${0.28 * pulse})`);
+        ctx.fillStyle = bottomGlow;
+        ctx.fillRect(0, JJK.GROUND_Y - 120, W, H - (JJK.GROUND_Y - 120));
         ctx.restore();
+
+        // Rolling dark crimson battle mist along skull base
+        ctx.save();
+        for (const m of this.mists) {
+          const mg = ctx.createRadialGradient(m.x, m.y, 10, m.x, m.y, m.rx);
+          mg.addColorStop(0, `rgba(185, 28, 28, ${m.alpha * 1.4})`);
+          mg.addColorStop(1, 'rgba(69, 10, 10, 0)');
+          ctx.fillStyle = mg;
+          ctx.beginPath();
+          ctx.ellipse(m.x, m.y, m.rx, m.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        this.renderVignette(ctx, 'rgba(18, 2, 6, 0.62)');
         return;
       }
 
-      // ==================== SHINJUKU DECISIVE BATTLE ====================
-      const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, '#090a18');
-      sky.addColorStop(0.4, '#1f1336');
-      sky.addColorStop(0.74, '#4e1d3e');
-      sky.addColorStop(1, '#1d1226');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, W, H);
+      // ==================== 3. SHINJUKU DECISIVE BATTLE (新宿人外魔境) ====================
+      const img = JJK.Sprites.getStage('shinjuku');
+      this.drawParallaxArtwork(ctx, img, camX, -48, (c, w, h) => {
+        const g = c.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, '#090a18');
+        g.addColorStop(0.5, '#2b163c');
+        g.addColorStop(1, '#1d1226');
+        c.fillStyle = g;
+        c.fillRect(0, 0, w, h);
+      });
 
-      ctx.fillStyle = 'rgba(251, 146, 60, 0.16)';
-      ctx.beginPath();
-      ctx.arc(W * 0.52, 124, 92, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fde68a';
-      ctx.beginPath();
-      ctx.arc(W * 0.52, 124, 34, 0, Math.PI * 2);
-      ctx.fill();
-
+      // Subtle animated twilight light rays streaming from upper-left broken clouds
       ctx.save();
-      ctx.translate(-camX * 0.28, 0);
-      for (const b of this.farBuildings) {
-        ctx.fillStyle = '#141125';
-        ctx.fillRect(b.x, JJK.GROUND_Y - b.h, b.w, b.h);
-        if (b.ruined) {
-          ctx.fillStyle = '#1f1336';
-          ctx.fillRect(b.x + b.w * 0.32, JJK.GROUND_Y - b.h, b.w * 0.3, 20);
-        }
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
-        for (let wy = JJK.GROUND_Y - b.h + 18; wy < JJK.GROUND_Y - 30; wy += 18) {
-          for (let wx = b.x + 8; wx < b.x + b.w - 12; wx += 14) {
-            if (((wx + wy) % 5) === 0) ctx.fillRect(wx, wy, 6, 8);
-          }
-        }
+      ctx.globalCompositeOperation = 'lighter';
+      const rayPulse = 0.065 + 0.025 * Math.sin(t * 0.025);
+      for (let i = 0; i < 3; i++) {
+        const rx = 120 + i * 210 - (camX * 0.08);
+        const rg = ctx.createLinearGradient(rx, 0, rx + 260, 420);
+        rg.addColorStop(0, `rgba(251, 146, 60, ${rayPulse})`);
+        rg.addColorStop(0.55, `rgba(244, 114, 182, ${rayPulse * 0.55})`);
+        rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.moveTo(rx - 40, 0);
+        ctx.lineTo(rx + 95, 0);
+        ctx.lineTo(rx + 360, 440);
+        ctx.lineTo(rx + 185, 440);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
 
+      // Subtle drifting war-smoke mist along ruined overpass horizon
       ctx.save();
-      ctx.translate(-camX * 0.55, 0);
-      for (const b of this.midBuildings) {
-        ctx.fillStyle = '#1c172f';
-        ctx.fillRect(b.x, JJK.GROUND_Y - b.h, b.w, b.h);
-        ctx.fillStyle = '#2d2447';
-        ctx.fillRect(b.x, JJK.GROUND_Y - b.h, 5, b.h);
-        if (b.crack) {
-          ctx.strokeStyle = '#0c0916';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(b.x + b.w * 0.5, JJK.GROUND_Y - b.h + 10);
-          ctx.lineTo(b.x + b.w * 0.4, JJK.GROUND_Y - b.h + 50);
-          ctx.lineTo(b.x + b.w * 0.6, JJK.GROUND_Y - b.h + 95);
-          ctx.stroke();
-        }
+      for (const m of this.mists) {
+        const mg = ctx.createRadialGradient(m.x, m.y, 8, m.x, m.y, m.rx);
+        mg.addColorStop(0, `rgba(203, 180, 210, ${m.alpha * 0.85})`);
+        mg.addColorStop(1, 'rgba(30, 22, 44, 0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.ellipse(m.x, m.y, m.rx, m.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
+
+      this.renderVignette(ctx, 'rgba(8, 6, 18, 0.52)');
     }
 
     renderWorldGround(ctx, domain) {
       const gy = JJK.GROUND_Y;
+      const t = this.time;
+
+      // Cohesive semi-transparent ground-plane integration (NEVER covers the illustrated floor!)
+      ctx.save();
       if (domain && domain.type === 'void') {
-        ctx.fillStyle = 'rgba(10, 16, 36, 0.78)';
-        ctx.fillRect(0, gy, JJK.STAGE_W, 140);
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(0, gy, JJK.STAGE_W, 3);
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+        // Luminous translucent cosmic mirror reflection plane
+        const fg = ctx.createLinearGradient(0, gy - 8, 0, gy + 96);
+        fg.addColorStop(0, 'rgba(125, 211, 252, 0.24)');
+        fg.addColorStop(0.18, 'rgba(15, 23, 56, 0.34)');
+        fg.addColorStop(1, 'rgba(2, 6, 23, 0.56)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, gy - 2, JJK.STAGE_W, 110);
+
+        // Glowing cosmic horizon line
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+        ctx.fillRect(0, gy - 1, JJK.STAGE_W, 2);
+
+        // Faint shimmering infinite-space perspective lines
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.16)';
         ctx.lineWidth = 1;
-        for (let x = 0; x <= JJK.STAGE_W; x += 64) {
+        for (let x = 0; x <= JJK.STAGE_W; x += 80) {
           ctx.beginPath();
           ctx.moveTo(x, gy);
-          ctx.lineTo(x - 36, gy + 94);
+          ctx.lineTo(x - 42, gy + 94);
           ctx.stroke();
         }
       } else if (domain && domain.type === 'shrine') {
-        ctx.fillStyle = '#1b070c';
-        ctx.fillRect(0, gy, JJK.STAGE_W, 140);
-        ctx.fillStyle = '#dc2626';
-        ctx.fillRect(0, gy, JJK.STAGE_W, 3);
-        ctx.fillStyle = '#2d0c14';
-        for (let x = 0; x < JJK.STAGE_W; x += 48) {
-          ctx.fillRect(x + 4, gy + 8, 38, 12);
-        }
+        // Crimson blood-mist floor contact gradient over flagstones
+        const fg = ctx.createLinearGradient(0, gy - 10, 0, gy + 96);
+        fg.addColorStop(0, 'rgba(220, 38, 38, 0.18)');
+        fg.addColorStop(0.24, 'rgba(24, 4, 10, 0.36)');
+        fg.addColorStop(1, 'rgba(10, 2, 4, 0.62)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, gy - 2, JJK.STAGE_W, 110);
+
+        ctx.globalCompositeOperation = 'lighter';
+        const lineA = 0.34 + 0.16 * Math.sin(t * 0.09);
+        ctx.fillStyle = `rgba(244, 63, 94, ${lineA})`;
+        ctx.fillRect(0, gy - 1, JJK.STAGE_W, 2);
       } else {
-        ctx.fillStyle = '#232234';
-        ctx.fillRect(0, gy, JJK.STAGE_W, 140);
-        ctx.fillStyle = '#3f3d59';
-        ctx.fillRect(0, gy, JJK.STAGE_W, 5);
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
-        for (let x = 40; x < JJK.STAGE_W; x += 110) {
-          ctx.fillRect(x, gy + 20, 56, 5);
-        }
-        ctx.fillStyle = '#141320';
-        for (let x = 20; x < JJK.STAGE_W; x += 85) {
-          ctx.fillRect(x, gy + 10, 18, 3);
-          ctx.fillRect(x + 14, gy + 13, 12, 3);
-        }
+        // Shinjuku subtle road contact shading so fighters sit firmly on the illustrated asphalt
+        const fg = ctx.createLinearGradient(0, gy - 8, 0, gy + 96);
+        fg.addColorStop(0, 'rgba(12, 10, 22, 0.0)');
+        fg.addColorStop(0.14, 'rgba(16, 13, 28, 0.24)');
+        fg.addColorStop(0.55, 'rgba(10, 8, 18, 0.38)');
+        fg.addColorStop(1, 'rgba(5, 4, 12, 0.62)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, gy - 8, JJK.STAGE_W, 112);
+
+        // Subtle atmospheric contact horizon seam
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+        ctx.fillRect(0, gy, JJK.STAGE_W, 1.5);
       }
+      ctx.restore();
 
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
-      ctx.fillRect(0, gy - 260, 8, 260);
-      ctx.fillRect(JJK.STAGE_W - 8, gy - 260, 8, 260);
+      // Subtle translucent arena corner cursed-energy boundary markers
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const wallCol = domain && domain.type === 'void'
+        ? 'rgba(56, 189, 248, 0.35)'
+        : 'rgba(244, 63, 94, 0.32)';
+      const drawWall = (wx, dir) => {
+        const wg = ctx.createLinearGradient(wx, 0, wx + dir * 24, 0);
+        wg.addColorStop(0, wallCol);
+        wg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = wg;
+        ctx.fillRect(dir > 0 ? wx : wx - 24, gy - 270, 24, 276);
+      };
+      drawWall(0, 1);
+      drawWall(JJK.STAGE_W, -1);
+      ctx.restore();
 
-      const emberCol = domain && domain.type === 'void'
-        ? '#bae6fd'
-        : (domain && domain.type === 'shrine' ? '#ef4444' : '#fb923c');
-      ctx.fillStyle = emberCol;
+      // Drifting glowing embers / cosmic particles across the arena
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       for (const e of this.embers) {
-        ctx.globalAlpha = 0.58;
-        ctx.fillRect(Math.round(e.x), Math.round(e.y), e.size, e.size);
+        const flicker = 0.35 + 0.55 * Math.abs(Math.sin(t * 0.07 + e.phase));
+        ctx.globalAlpha = flicker;
+        if (domain && domain.type === 'void') {
+          ctx.fillStyle = e.bright ? '#ffffff' : '#7dd3fc';
+        } else if (domain && domain.type === 'shrine') {
+          ctx.fillStyle = e.bright ? '#fef08a' : '#ff1e42';
+        } else {
+          ctx.fillStyle = e.bright ? '#fde047' : '#fb923c';
+        }
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.size * 0.65, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
   }
 

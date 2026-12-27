@@ -321,8 +321,10 @@ window.JJK = window.JJK || {};
       if (this.state === 'dash') {
         this.stateTimer--;
         if (this.stateTimer % 2 === 0) {
-          const spr = JJK.Sprites.getFrame(this.charId, this.transformed, this.getPoseName());
-          game.vfx.addAfterimage(spr, this.x, this.y, this.facing, this.cfg.themeColor);
+          const sheet = JJK.Sprites.getSpriteSheet(this.charId, this.transformed);
+          const frameIdx = JJK.Sprites.getPoseFrameIndex(this.getPoseName());
+          const sprScale = (this.charId === 'sukuna' && this.transformed) ? 0.82 : 0.76;
+          game.vfx.addAfterimage(sheet, frameIdx, this.x, this.y, this.facing, this.cfg.themeColor, sprScale);
         }
         if (input.attackPressed) {
           this.startAttack(this.onGround ? 'j1' : 'airJ', opponent, game);
@@ -448,12 +450,14 @@ window.JJK = window.JJK || {};
       if (mv.type === 'teleport_strike' || mv.type === 'teleport_strike_max') {
         const isMax = mv.type === 'teleport_strike_max';
         if (this.moveFrame === mv.startup - 2 && opponent) {
-          const spr = JJK.Sprites.getFrame(this.charId, this.transformed, 'dash');
-          game.vfx.addAfterimage(spr, this.x, this.y, this.facing, '#38bdf8');
+          const sheet = JJK.Sprites.getSpriteSheet(this.charId, this.transformed);
+          const frameIdx = JJK.Sprites.getPoseFrameIndex('dash');
+          const sprScale = (this.charId === 'sukuna' && this.transformed) ? 0.82 : 0.76;
+          game.vfx.addAfterimage(sheet, frameIdx, this.x, this.y, this.facing, '#38bdf8', sprScale);
           if (isMax) {
             // Multiple Shinjuku high-speed afterimage decoys!
-            game.vfx.addAfterimage(spr, opponent.x + opponent.facing * 64, opponent.y, -opponent.facing, '#7dd3fc');
-            game.vfx.addAfterimage(spr, opponent.x, opponent.y - 72, this.facing, '#38bdf8');
+            game.vfx.addAfterimage(sheet, frameIdx, opponent.x + opponent.facing * 64, opponent.y, -opponent.facing, '#7dd3fc', sprScale);
+            game.vfx.addAfterimage(sheet, frameIdx, opponent.x, opponent.y - 72, this.facing, '#38bdf8', sprScale);
           }
           game.vfx.addRing(this.x, this.y - 54, 52, '#38bdf8', 3, 12);
           const behindDir = opponent.facing;
@@ -470,8 +474,10 @@ window.JJK = window.JJK || {};
         if (this.moveFrame >= mv.startup && this.moveFrame < mv.startup + mv.active) {
           this.vx = this.facing * (isMax ? 17.5 : 14.8);
           if (this.moveFrame % 2 === 0) {
-            const spr = JJK.Sprites.getFrame(this.charId, this.transformed, 'i');
-            game.vfx.addAfterimage(spr, this.x, this.y, this.facing, '#f43f5e');
+            const sheet = JJK.Sprites.getSpriteSheet(this.charId, this.transformed);
+            const frameIdx = JJK.Sprites.getPoseFrameIndex('i');
+            const sprScale = (this.charId === 'sukuna' && this.transformed) ? 0.82 : 0.76;
+            game.vfx.addAfterimage(sheet, frameIdx, this.x, this.y, this.facing, '#f43f5e', sprScale);
           }
           if (!this.moveHitApplied && opponent && opponent.state !== 'ko') {
             if (Math.abs(opponent.x - this.x) < 82 && Math.abs(opponent.y - this.y) < 92) {
@@ -934,67 +940,530 @@ window.JJK = window.JJK || {};
       }
     }
 
-    render(ctx) {
-      const pose = this.getPoseName();
-      const sprite = JJK.Sprites.getFrame(this.charId, this.transformed, pose);
-      // Draw crisp 180x180 cel-shaded anime BVN sprite
-      const scale = (this.charId === 'sukuna' && this.transformed) ? 0.98 : 0.92;
+    getSpriteScale() {
+      return (this.charId === 'sukuna' && this.transformed) ? 0.82 : 0.76;
+    }
 
-      // Ground shadow
-      const shadowScale = Math.max(0.35, 1 - (JJK.GROUND_Y - this.y) / 280);
+    renderCursedAura(ctx, scale) {
+      const isGojo = this.charId === 'gojo';
+      const isAwakened = this.transformed;
+      const t = this.animTick;
+      const intensity = isAwakened ? 1.0 : 0.68;
+      const auraH = (isAwakened ? 158 : 132) * (scale / 0.76);
+      const auraW = (isAwakened ? 52 : 42) * (scale / 0.76);
+
       ctx.save();
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
-      ctx.beginPath();
-      ctx.ellipse(this.x, JJK.GROUND_Y + 3, 32 * shadowScale, 8 * shadowScale, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      ctx.globalCompositeOperation = 'lighter';
 
-      // Continuous Awakening Aura (Form 2!) or MAX Qi Glow!
-      if ((this.transformed || this.qi >= JJK.MAX_QI) && this.state !== 'ko') {
-        ctx.save();
-        const pulse = (this.transformed ? 0.3 : 0.2) + 0.14 * Math.sin(this.animTick * 0.22);
-        const R = this.transformed ? 78 : 66;
-        const grad = ctx.createRadialGradient(this.x, this.y - 58, 8, this.x, this.y - 58, R);
-        grad.addColorStop(0, this.charId === 'gojo'
-          ? `rgba(56, 189, 248, ${pulse})`
-          : `rgba(244, 63, 94, ${pulse})`);
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = grad;
+      // Soft ambient cursed glow behind silhouette
+      const pulse = 0.24 + 0.1 * Math.sin(t * 0.2);
+      const radGrad = ctx.createRadialGradient(
+        this.x, this.y - auraH * 0.45, 6,
+        this.x, this.y - auraH * 0.45, auraH * 0.78
+      );
+      if (isGojo) {
+        radGrad.addColorStop(0, `rgba(186, 230, 253, ${pulse * intensity})`);
+        radGrad.addColorStop(0.45, `rgba(56, 189, 248, ${pulse * 0.85 * intensity})`);
+        radGrad.addColorStop(0.75, `rgba(139, 92, 246, ${pulse * 0.55 * intensity})`);
+        radGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      } else {
+        radGrad.addColorStop(0, `rgba(254, 202, 202, ${pulse * 0.8 * intensity})`);
+        radGrad.addColorStop(0.42, `rgba(244, 63, 94, ${pulse * 0.9 * intensity})`);
+        radGrad.addColorStop(0.76, `rgba(153, 27, 27, ${pulse * 0.65 * intensity})`);
+        radGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      }
+      ctx.fillStyle = radGrad;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y - auraH * 0.45, auraH * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rising anime cursed flame tongues from feet
+      const tongues = isAwakened ? 9 : 6;
+      for (let i = 0; i < tongues; i++) {
+        const phase = t * 0.16 + i * 1.37;
+        const spread = ((i / (tongues - 1)) - 0.5) * 2; // -1..1
+        const bx = this.x + spread * auraW * 0.82 + Math.sin(phase * 1.1) * 4;
+        const by = this.y + 2;
+        const hFactor = (1 - Math.abs(spread) * 0.34) * (0.76 + 0.24 * Math.sin(phase * 1.5));
+        const fh = auraH * hFactor;
+        const fw = (11 + (i % 3) * 4) * (isAwakened ? 1.15 : 0.95);
+        const sway1 = Math.sin(phase) * 14;
+        const sway2 = Math.cos(phase * 1.25) * 10;
+
+        const fGrad = ctx.createLinearGradient(bx, by, bx + sway2, by - fh);
+        if (isGojo) {
+          fGrad.addColorStop(0, `rgba(14, 165, 233, ${0.52 * intensity})`);
+          fGrad.addColorStop(0.45, i % 2 === 0 ? `rgba(56, 189, 248, ${0.42 * intensity})` : `rgba(168, 85, 247, ${0.38 * intensity})`);
+          fGrad.addColorStop(0.82, `rgba(224, 242, 254, ${0.24 * intensity})`);
+          fGrad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+        } else {
+          fGrad.addColorStop(0, `rgba(153, 27, 27, ${0.62 * intensity})`);
+          fGrad.addColorStop(0.45, i % 2 === 0 ? `rgba(225, 29, 72, ${0.48 * intensity})` : `rgba(249, 115, 22, ${0.36 * intensity})`);
+          fGrad.addColorStop(0.84, `rgba(254, 205, 211, ${0.22 * intensity})`);
+          fGrad.addColorStop(1, 'rgba(254, 205, 211, 0)');
+        }
+
+        ctx.fillStyle = fGrad;
         ctx.beginPath();
-        ctx.arc(this.x, this.y - 58, R, 0, Math.PI * 2);
+        ctx.moveTo(bx - fw * 0.65, by);
+        ctx.quadraticCurveTo(bx - fw * 0.9 + sway1 * 0.5, by - fh * 0.48, bx + sway2, by - fh);
+        ctx.quadraticCurveTo(bx + fw * 0.9 + sway1 * 0.5, by - fh * 0.45, bx + fw * 0.65, by);
+        ctx.closePath();
         ctx.fill();
-        ctx.restore();
       }
 
-      // Unlimited Void sensory-overload halo if domainStunned
-      if (this.state === 'domainStun') {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(186, 230, 253, 0.9)';
-        ctx.lineWidth = 2.5;
+      // Ground aura energy ring at feet
+      ctx.strokeStyle = isGojo
+        ? `rgba(125, 211, 252, ${0.48 * intensity})`
+        : `rgba(251, 113, 133, ${0.48 * intensity})`;
+      ctx.lineWidth = isAwakened ? 2.5 : 1.8;
+      ctx.beginPath();
+      ctx.ellipse(
+        this.x,
+        JJK.GROUND_Y + 2,
+        auraW * (0.85 + 0.1 * Math.sin(t * 0.25)),
+        9,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+
+      // Rising glowing aura sparks
+      const sparkCount = isAwakened ? 7 : 4;
+      for (let i = 0; i < sparkCount; i++) {
+        const cycle = ((t * 2.4 + i * 23) % 100) / 100;
+        const sx = this.x + Math.sin(i * 4.1 + t * 0.08) * auraW * 0.95;
+        const sy = this.y - cycle * auraH * 1.05;
+        const sa = Math.sin(cycle * Math.PI) * 0.85 * intensity;
+        ctx.globalAlpha = sa;
+        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : (isGojo ? '#38bdf8' : '#fb7185');
         ctx.beginPath();
-        ctx.ellipse(this.x, this.y - 72, 44, 16, Math.sin(this.animTick * 0.1) * 0.22, 0, Math.PI * 2);
+        ctx.arc(sx, sy, isAwakened ? 2.2 : 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    renderActionOverlays(ctx, pose, scale) {
+      const isGojo = this.charId === 'gojo';
+      const t = this.animTick;
+
+      // 1. Glowing Melee Slash Arcs (j1, j2, j3, wj, airJ)
+      if (this.state === 'attack' && this.currentMove && ['j1', 'j2', 'j3', 'wj', 'airJ'].includes(this.currentMoveKey)) {
+        const mv = this.currentMove;
+        const f = this.moveFrame;
+        if (f >= Math.max(1, mv.startup - 1) && f <= mv.startup + mv.active + 2) {
+          const prog = (f - (mv.startup - 1)) / (mv.active + 3);
+          const alpha = Math.max(0, 1 - Math.abs(prog - 0.35) * 1.45);
+          ctx.save();
+          ctx.translate(Math.round(this.x), Math.round(this.y));
+          ctx.scale(this.facing, 1);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(1, alpha);
+
+          const outerCol = isGojo ? (this.transformed ? '#7dd3fc' : '#38bdf8') : '#ff1e42';
+          const midCol = isGojo ? '#a855f7' : '#be123c';
+
+          const drawArcSlash = (cx, cy, r, a0, a1, thick) => {
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, a0, a1, false);
+            ctx.arc(cx - thick * 0.7, cy, r * 0.86, a1, a0, true);
+            ctx.closePath();
+            ctx.fillStyle = outerCol;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(cx + 2, cy, r * 0.97, a0 + 0.08, a1 - 0.08, false);
+            ctx.arc(cx - thick * 0.25, cy, r * 0.91, a1 - 0.08, a0 + 0.08, true);
+            ctx.closePath();
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+          };
+
+          if (this.currentMoveKey === 'j1') {
+            // Crisp forward Limitless / Claw jab impact flare
+            const gx = 52 * scale;
+            const gy = -72 * scale;
+            const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, 28);
+            g.addColorStop(0, '#ffffff');
+            g.addColorStop(0.45, outerCol);
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(gx, gy, 28, 0, Math.PI * 2);
+            ctx.fill();
+            drawArcSlash(22, -62, 54, -0.58, 0.52, 16);
+          } else if (this.currentMoveKey === 'j2') {
+            drawArcSlash(18, -66, 68, -0.82, 0.68, 22);
+            if (!isGojo) {
+              // Dual claw trail for Sukuna
+              drawArcSlash(24, -56, 62, -0.68, 0.78, 13);
+            }
+          } else if (this.currentMoveKey === 'j3') {
+            drawArcSlash(12, -64, 82, -1.05, 0.72, 28);
+            ctx.strokeStyle = midCol;
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.arc(12, -64, 88, -0.95, 0.65);
+            ctx.stroke();
+          } else if (this.currentMoveKey === 'wj') {
+            drawArcSlash(14, -74, 78, -1.78, -0.15, 26);
+          } else {
+            drawArcSlash(16, -54, 68, -0.35, 1.15, 22);
+          }
+          ctx.restore();
+        }
+      }
+
+      // 2. Limitless / Crimson Guard Hexagon Shield Overlay
+      if (this.state === 'guard') {
+        ctx.save();
+        ctx.translate(Math.round(this.x + this.facing * 24), Math.round(this.y - 68));
+        ctx.scale(this.facing, 1);
+        ctx.globalCompositeOperation = 'lighter';
+
+        const pulse = 0.75 + 0.25 * Math.sin(t * 0.28);
+        const primary = isGojo ? '#38bdf8' : '#f43f5e';
+        const secondary = isGojo ? '#e0f2fe' : '#fecdd3';
+
+        // Curved translucent shield aura
+        const sg = ctx.createRadialGradient(-8, 0, 12, 8, 0, 58);
+        sg.addColorStop(0, 'rgba(0,0,0,0)');
+        sg.addColorStop(0.55, isGojo ? `rgba(56, 189, 248, ${0.22 * pulse})` : `rgba(244, 63, 94, ${0.24 * pulse})`);
+        sg.addColorStop(0.9, isGojo ? `rgba(224, 242, 254, ${0.42 * pulse})` : `rgba(255, 30, 66, ${0.45 * pulse})`);
+        sg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.ellipse(8, 0, 26, 56, 0, -Math.PI * 0.55, Math.PI * 0.55);
+        ctx.fill();
+
+        // Honeycomb hexagon barrier cells
+        const drawHex = (hx, hy, hr) => {
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (Math.PI / 3) * k + Math.PI / 6;
+            const px = hx + Math.cos(a) * hr;
+            const py = hy + Math.sin(a) * hr;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        };
+
+        ctx.strokeStyle = primary;
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.72 * pulse;
+        drawHex(14, -26, 12);
+        drawHex(20, -6, 13);
+        drawHex(20, 16, 13);
+        drawHex(12, 34, 11);
+        drawHex(3, -15, 11);
+        drawHex(3, 8, 11);
+
+        // Crisp curved barrier rim
+        ctx.globalAlpha = 0.92;
+        ctx.strokeStyle = primary;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(-14, 0, 54, -0.92, 0.92);
+        ctx.stroke();
+        ctx.strokeStyle = secondary;
+        ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Draw high-craft 180x180 BVN anime sprite
-      ctx.save();
-      ctx.translate(Math.round(this.x), Math.round(this.y));
-      ctx.scale(this.facing, 1);
-      ctx.imageSmoothingEnabled = true;
-      if (this.hitFlashTimer > 0 && this.hitFlashTimer % 2 === 0) {
-        ctx.filter = 'brightness(2.2) contrast(1.3)';
-      } else if (this.invulnTimer > 0 && this.state !== 'dash' && this.invulnTimer % 4 < 2) {
-        ctx.globalAlpha = 0.74;
+      // 3. Raised Golden Vajra 神武解 (Kamutoke) Lightning Gleam on wu_kamutoke
+      if (pose === 'wu_kamutoke') {
+        const vx = this.x + this.facing * 26;
+        const vy = this.y - 128;
+        ctx.save();
+        ctx.translate(vx, vy);
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Golden corona
+        const kg = ctx.createRadialGradient(0, 0, 2, 0, 0, 46);
+        kg.addColorStop(0, '#ffffff');
+        kg.addColorStop(0.28, '#fef08a');
+        kg.addColorStop(0.62, 'rgba(245, 158, 11, 0.55)');
+        kg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+        ctx.fillStyle = kg;
+        ctx.beginPath();
+        ctx.arc(0, 0, 46, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Ornate Golden Vajra silhouette
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = '#fbbf24';
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -24);
+        ctx.lineTo(7, -8);
+        ctx.lineTo(3, 18);
+        ctx.lineTo(-3, 18);
+        ctx.lineTo(-7, -8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Side curved prongs
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-4, -2);
+        ctx.quadraticCurveTo(-15, -12, -3, -22);
+        ctx.moveTo(4, -2);
+        ctx.quadraticCurveTo(15, -12, 3, -22);
+        ctx.stroke();
+
+        // Blazing 4-point star gleam + crackling arcs
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(0, -14, 24 + Math.sin(t * 0.9) * 6, 2.6, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -14, 2.6, 28 + Math.cos(t * 0.9) * 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        for (let k = 0; k < 3; k++) {
+          const a = t * 0.35 + k * 2.1;
+          ctx.beginPath();
+          ctx.moveTo(0, -12);
+          ctx.lineTo(Math.cos(a) * 18, -12 + Math.sin(a) * 16);
+          ctx.lineTo(Math.cos(a + 0.35) * 34, -12 + Math.sin(a + 0.35) * 28);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
-      ctx.drawImage(sprite, -90 * scale, -164 * scale, 180 * scale, 180 * scale);
+
+      // 4. Blazing Fire Bow (灶「开」) on Sukuna's 'si' pose
+      if (!isGojo && pose === 'si') {
+        const bx = this.x + this.facing * 26;
+        const by = this.y - 74;
+        const isMax = this.transformed;
+        const bowScale = isMax ? 1.25 : 1.0;
+
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.scale(this.facing * bowScale, bowScale);
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Roaring flame glow around hands
+        const fg = ctx.createRadialGradient(14, 0, 4, 14, 0, 56);
+        fg.addColorStop(0, '#ffffff');
+        fg.addColorStop(0.28, '#fef08a');
+        fg.addColorStop(0.6, 'rgba(249, 115, 22, 0.72)');
+        fg.addColorStop(1, 'rgba(220, 38, 38, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(14, 0, 56, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Drawn Blazing Flame Bow Limbs
+        const flicker = Math.sin(t * 0.9) * 3;
+        ctx.strokeStyle = '#ea580c';
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(6, -42 - flicker);
+        ctx.quadraticCurveTo(36, 0, 6, 42 + flicker);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Incandescent bowstring pulled back
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(6, -42 - flicker);
+        ctx.lineTo(-18, 0);
+        ctx.lineTo(6, 42 + flicker);
+        ctx.stroke();
+
+        // Nocked Solar Fire Arrow
+        ctx.strokeStyle = '#f97316';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(-18, 0);
+        ctx.lineTo(42, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+
+        // Blazing spearhead flare
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(52, 0);
+        ctx.lineTo(30, -9);
+        ctx.lineTo(35, 0);
+        ctx.lineTo(30, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 5. Gojo Special Cast Hand Charge Glow (u / i / o / wo / si)
+      if (isGojo && this.state === 'attack' && ['u', 'i', 'si', 'o', 'wo'].includes(pose)) {
+        const hx = this.x + this.facing * 42;
+        const hy = this.y - 78;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        let c1 = '#38bdf8';
+        let r = 24;
+        if (pose === 'i') { c1 = '#ef4444'; r = 28; }
+        else if (pose === 'si') { c1 = this.transformed ? '#34d399' : '#38bdf8'; r = 34; }
+        else if (pose === 'o') { c1 = '#a855f7'; r = 38; }
+        else if (pose === 'wo') { c1 = '#7dd3fc'; r = 30; }
+
+        const cg = ctx.createRadialGradient(hx, hy, 2, hx, hy, r);
+        cg.addColorStop(0, '#ffffff');
+        cg.addColorStop(0.4, c1);
+        cg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(hx, hy, r * (0.9 + 0.14 * Math.sin(t * 0.6)), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    render(ctx) {
+      const pose = this.getPoseName();
+      const sheet = JJK.Sprites.getSpriteSheet(this.charId, this.transformed);
+      const frameIdx = JJK.Sprites.getPoseFrameIndex(pose);
+      const S = JJK.Sprites.FRAME_SIZE;
+      const FOOT_Y = JJK.Sprites.FOOT_Y;
+      const baseScale = this.getSpriteScale();
+      const t = this.animTick;
+
+      // 1. Dynamic Ground Shadow
+      const shadowScale = Math.max(0.35, 1 - (JJK.GROUND_Y - this.y) / 280);
+      const shadowW = (this.charId === 'sukuna' && this.transformed) ? 38 : 32;
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+      ctx.beginPath();
+      ctx.ellipse(this.x, JJK.GROUND_Y + 3, shadowW * shadowScale, 8.5 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
 
-      // Overhead 1P / 2P marker
+      // 2. Rising Anime Cursed Energy Aura Flames (Form 2 or MAX Qi)
+      if ((this.transformed || this.qi >= JJK.MAX_QI) && this.state !== 'ko') {
+        this.renderCursedAura(ctx, baseScale);
+      }
+
+      // 3. Unlimited Void Sensory-Overload Halo if domainStunned
+      if (this.state === 'domainStun') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.92)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y - 84, 46, 15, Math.sin(t * 0.1) * 0.22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y - 84, 38, 12, -Math.sin(t * 0.12) * 0.28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4. BVN 60fps Micro-Animation Juice (breathing, dash lean, strike stretch, recoil, KO fall)
+      let scaleX = 1;
+      let scaleY = 1;
+      let rot = 0;
+      let offsetX = 0;
+      let offsetY = 0;
+
+      if (this.state === 'ko') {
+        rot = -Math.PI * 0.47;
+        offsetY = -14;
+      } else if (this.state === 'hitstun' || this.state === 'domainStun') {
+        offsetX = Math.sin(t * 2.1) * 4.2;
+        offsetY = Math.cos(t * 1.7) * 1.8;
+        rot = -0.07;
+      } else if (this.state === 'dash') {
+        rot = 0.11;
+        scaleX = 1.09;
+        scaleY = 0.93;
+      } else if (this.state === 'run') {
+        const stride = Math.sin(t * 0.42);
+        rot = 0.055;
+        offsetY = -Math.abs(stride) * 4.5;
+        scaleX = 1 + Math.abs(stride) * 0.035;
+        scaleY = 1 - Math.abs(stride) * 0.028;
+      } else if (this.state === 'attack' && this.currentMove) {
+        const mv = this.currentMove;
+        const f = this.moveFrame;
+        if (['j1', 'j2', 'j3', 'wj', 'airJ'].includes(this.currentMoveKey)) {
+          if (f < mv.startup) {
+            scaleX = 0.94;
+            scaleY = 1.04;
+            offsetX = -3;
+          } else if (f < mv.startup + mv.active) {
+            scaleX = 1.09;
+            scaleY = 0.95;
+            offsetX = 7;
+            rot = this.currentMoveKey === 'wj' ? -0.06 : 0.05;
+          }
+        } else if (pose === 'o' || pose === 'wo') {
+          offsetY = -4 - Math.sin(t * 0.3) * 3;
+          scaleX = 1.03;
+          scaleY = 1.03;
+        }
+      } else if (this.state === 'transform') {
+        offsetX = Math.sin(t * 1.9) * 2.4;
+        offsetY = -5 - Math.sin(t * 0.35) * 3;
+        scaleX = 1.04;
+        scaleY = 1.04;
+      } else if (this.state === 'idle' || this.state === 'win') {
+        const breath = Math.sin(t * 0.11);
+        scaleY = 1 + breath * 0.018;
+        scaleX = 1 - breath * 0.012;
+      }
+
+      // 5. Render Transparent 220x220 BVN Sprite Strip Frame
+      if (JJK.Sprites.isReady(sheet)) {
+        ctx.save();
+        ctx.translate(Math.round(this.x + offsetX), Math.round(this.y + offsetY));
+        ctx.scale(this.facing * scaleX, scaleY);
+        if (rot !== 0) ctx.rotate(rot);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        if (this.hitFlashTimer > 0 && this.hitFlashTimer % 2 === 0) {
+          ctx.filter = 'brightness(2.3) contrast(1.35)';
+        } else if (this.invulnTimer > 0 && this.state !== 'dash' && this.invulnTimer % 4 < 2) {
+          ctx.globalAlpha = 0.74;
+        }
+
+        const dw = S * baseScale;
+        const dh = S * baseScale;
+        ctx.drawImage(
+          sheet,
+          frameIdx * S, 0, S, S,
+          -dw * 0.5, -FOOT_Y * baseScale, dw, dh
+        );
+        ctx.restore();
+      }
+
+      // 6. Combat Overlays (Slash Arcs, Guard Hex Shield, Kamutoke Vajra, Fuga Fire Bow)
+      if (this.state !== 'ko') {
+        this.renderActionOverlays(ctx, pose, baseScale);
+      }
+
+      // 7. Overhead 1P / 2P Marker
       if (this.state !== 'ko') {
         ctx.save();
         ctx.fillStyle = this.transformed ? '#fde047' : (this.slot === 1 ? '#38bdf8' : '#fb7185');
-        const iy = this.y - ((this.charId === 'sukuna' && this.transformed) ? 142 : 132);
+        const iy = this.y - ((this.charId === 'sukuna' && this.transformed) ? 168 : 156);
         ctx.beginPath();
         ctx.moveTo(this.x - 6, iy - 7);
         ctx.lineTo(this.x + 6, iy - 7);
