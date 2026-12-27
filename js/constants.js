@@ -1,0 +1,452 @@
+window.JJK = window.JJK || {};
+
+(function (JJK) {
+  JJK.GAME_W = 960;
+  JJK.GAME_H = 540;
+  JJK.STAGE_W = 1480;
+  JJK.GROUND_Y = 446;
+  JJK.GRAVITY = 0.72;
+  JJK.MAX_HP = 1000;
+  JJK.MAX_GUARD = 100;
+  JJK.MAX_QI = 300; // 3 bars x 100
+  JJK.QI_BAR = 100;
+  JJK.ROUND_TIME = 99;
+  JJK.WINS_NEEDED = 2;
+
+  // Classic 4399 BVN key bindings (J+K simultaneously at MAX Qi = Form 2 Awakening!)
+  JJK.P1_KEYS = {
+    left: ['KeyA'],
+    right: ['KeyD'],
+    up: ['KeyW'],
+    down: ['KeyS'],
+    attack: ['KeyJ'],
+    jump: ['KeyK'],
+    dash: ['KeyL'],
+    ranged: ['KeyU'],
+    special: ['KeyI'],
+    ult: ['KeyO'],
+  };
+
+  JJK.P2_KEYS = {
+    left: ['ArrowLeft'],
+    right: ['ArrowRight'],
+    up: ['ArrowUp'],
+    down: ['ArrowDown'],
+    attack: ['Numpad1', 'Digit1'],
+    jump: ['Numpad2', 'Digit2'],
+    dash: ['Numpad3', 'Digit3'],
+    ranged: ['Numpad4', 'Digit4'],
+    special: ['Numpad5', 'Digit5'],
+    ult: ['Numpad6', 'Digit6'],
+  };
+
+  // ==================== ROSTER: BASE & FORM 2 (AWAKENED) ====================
+  JJK.ROSTER = {
+    gojo: {
+      id: 'gojo',
+      name: '五条悟',
+      awakenedName: '五条悟 · 六眼解放',
+      enName: 'GOJO SATORU',
+      title: '现代最强咒术师',
+      themeColor: '#38bdf8',
+      accentColor: '#a855f7',
+      speed: 5.6,
+      awakenedSpeed: 6.4,
+      jumpPower: -15.3,
+      dashSpeed: 15.2,
+      awakenedDashSpeed: 17.2,
+      maxHp: 1000,
+      winQuote: '「天上天下，唯我独尊。没事的，因为我是最强的。」',
+      awakenedWinQuote: '「你的术式很不错，但在无限面前毫无意义。」',
+      transformTitle: '眼罩摘除 · 六眼全开',
+      transformSub: '「稍微认真一点吧，天上天下唯我独尊！」',
+      moves: {
+        uLabel: 'U 苍 / W+U 缩地',
+        iLabel: 'I 赫 / S+I 不可侵(1气)',
+        oLabel: 'O 茈 / W+O 0.2秒领域(3气)',
+      },
+      awakenedMoves: {
+        uLabel: 'U 最大苍 / W+U 残影踢',
+        iLabel: 'I 回旋赫 / S+I 反转自愈(1气)',
+        oLabel: 'O 无限制茈 / W+O 无量空处(3气)',
+      },
+
+      // -------- FORM 1 (眼罩形态：高专制服) --------
+      attacks: {
+        j1: {
+          name: '无下限·直拳',
+          startup: 5, active: 5, recovery: 9,
+          damage: 34, chip: 4, hitstun: 18, blockstun: 10,
+          kbX: 3.4, kbY: -1.8, hitstop: 4, qiGain: 11,
+          rangeX: 78, rangeY: 58, offsetY: -56,
+          canChain: 'j2',
+        },
+        j2: {
+          name: '无下限·连打',
+          startup: 5, active: 6, recovery: 11,
+          damage: 42, chip: 5, hitstun: 21, blockstun: 12,
+          kbX: 4.5, kbY: -2.4, hitstop: 5, qiGain: 13,
+          rangeX: 86, rangeY: 62, offsetY: -58,
+          canChain: 'j3',
+        },
+        j3: {
+          name: '苍缠绕·爆裂踢',
+          startup: 7, active: 7, recovery: 17,
+          damage: 66, chip: 9, hitstun: 32, blockstun: 15,
+          kbX: 11.5, kbY: -6.8, hitstop: 9, qiGain: 18,
+          rangeX: 98, rangeY: 68, offsetY: -60,
+          blackFlashChance: 0.26,
+          heavy: true,
+        },
+        wj: {
+          name: '无下限·升龙踢',
+          startup: 6, active: 8, recovery: 15,
+          damage: 54, chip: 7, hitstun: 30, blockstun: 12,
+          kbX: 3.6, kbY: -12.4, hitstop: 7, qiGain: 15,
+          rangeX: 82, rangeY: 98, offsetY: -80,
+          launcher: true,
+        },
+        airJ: {
+          name: '空中无下限踢',
+          startup: 5, active: 8, recovery: 11,
+          damage: 45, chip: 6, hitstun: 22, blockstun: 11,
+          kbX: 6.2, kbY: 4.5, hitstop: 5, qiGain: 12,
+          rangeX: 84, rangeY: 64, offsetY: -46,
+        },
+        u: {
+          name: '术式顺转「苍」',
+          startup: 11, active: 6, recovery: 16,
+          cooldown: 70, qiCost: 0, qiGain: 12,
+          type: 'projectile_blue',
+        },
+        wu: {
+          name: '缩地·瞬移奇袭',
+          startup: 9, active: 8, recovery: 15,
+          cooldown: 84, qiCost: 0, qiGain: 14,
+          damage: 58, chip: 8, hitstun: 28, blockstun: 14,
+          kbX: 7.5, kbY: 6.5, hitstop: 7,
+          rangeX: 88, rangeY: 86, offsetY: -50,
+          type: 'teleport_strike',
+        },
+        i: {
+          name: '术式反转「赫」',
+          startup: 14, active: 8, recovery: 18,
+          cooldown: 45, qiCost: 100,
+          type: 'projectile_red',
+        },
+        si: {
+          name: '无下限·不可侵',
+          startup: 4, active: 26, recovery: 14,
+          cooldown: 55, qiCost: 100,
+          damage: 78, chip: 18, hitstun: 34, blockstun: 18,
+          kbX: 14.5, kbY: -7.5, hitstop: 10,
+          type: 'infinity_barrier',
+        },
+        o: {
+          name: '虚式「茈」',
+          cutinTitle: '虚式「茈」',
+          cutinSub: '顺转与反转碰撞而成的假想质量',
+          startup: 9, active: 16, recovery: 22,
+          qiCost: 300,
+          type: 'ult_purple',
+        },
+        wo: {
+          name: '0.2秒「无量空处」',
+          cutinTitle: '0.2秒·无量空处',
+          cutinSub: '瞬间瘫痪知觉 · 高速体术连袭',
+          startup: 8, active: 14, recovery: 16,
+          qiCost: 300,
+          type: 'domain_void_short',
+        },
+      },
+
+      // -------- FORM 2 (摘下眼罩·新宿决战六眼全开形态!) --------
+      awakenedAttacks: {
+        j1: {
+          name: '六眼·苍吸直拳',
+          startup: 4, active: 5, recovery: 8,
+          damage: 40, chip: 5, hitstun: 20, blockstun: 11,
+          kbX: 2.2, kbY: -1.6, hitstop: 4, qiGain: 13,
+          rangeX: 84, rangeY: 62, offsetY: -56,
+          canChain: 'j2',
+        },
+        j2: {
+          name: '六眼·高速肘击',
+          startup: 4, active: 6, recovery: 9,
+          damage: 48, chip: 6, hitstun: 22, blockstun: 12,
+          kbX: 4.0, kbY: -2.6, hitstop: 5, qiGain: 15,
+          rangeX: 92, rangeY: 66, offsetY: -58,
+          canChain: 'j3',
+        },
+        j3: {
+          name: '苍强化·黑闪重拳',
+          startup: 6, active: 7, recovery: 15,
+          damage: 78, chip: 12, hitstun: 36, blockstun: 17,
+          kbX: 13.0, kbY: -7.5, hitstop: 10, qiGain: 20,
+          rangeX: 104, rangeY: 72, offsetY: -60,
+          blackFlashChance: 0.48,
+          heavy: true,
+        },
+        wj: {
+          name: '六眼·苍龙升踢',
+          startup: 5, active: 8, recovery: 14,
+          damage: 64, chip: 9, hitstun: 32, blockstun: 13,
+          kbX: 4.0, kbY: -13.2, hitstop: 7, qiGain: 16,
+          rangeX: 88, rangeY: 104, offsetY: -82,
+          launcher: true,
+        },
+        airJ: {
+          name: '空中苍爆踢',
+          startup: 4, active: 8, recovery: 10,
+          damage: 54, chip: 8, hitstun: 24, blockstun: 12,
+          kbX: 7.2, kbY: 5.5, hitstop: 6, qiGain: 14,
+          rangeX: 88, rangeY: 68, offsetY: -46,
+        },
+        u: {
+          name: '术式顺转「苍·最大输出」',
+          startup: 10, active: 6, recovery: 15,
+          cooldown: 64, qiCost: 0, qiGain: 15,
+          type: 'projectile_blue_max',
+        },
+        wu: {
+          name: '高速残影·无下限连袭',
+          startup: 8, active: 10, recovery: 14,
+          cooldown: 72, qiCost: 0, qiGain: 16,
+          damage: 74, chip: 10, hitstun: 32, blockstun: 15,
+          kbX: 9.0, kbY: -6.2, hitstop: 8,
+          rangeX: 96, rangeY: 90, offsetY: -52,
+          blackFlashChance: 0.35,
+          type: 'teleport_strike_max',
+        },
+        i: {
+          name: '回旋·术式反转「赫」',
+          startup: 12, active: 8, recovery: 16,
+          cooldown: 42, qiCost: 100,
+          type: 'projectile_red_homing',
+        },
+        si: {
+          name: '反转术式·极速自愈',
+          startup: 5, active: 22, recovery: 12,
+          cooldown: 75, qiCost: 100,
+          damage: 62, chip: 14, hitstun: 30, blockstun: 16,
+          kbX: 13.5, kbY: -6.5, hitstop: 8,
+          type: 'rct_heal_burst',
+        },
+        o: {
+          name: '无限制·虚式「茈」',
+          cutinTitle: '无限制·虚式「茈」',
+          cutinSub: '九纲 · 偏光 · 乌与声明 · 表里之间',
+          startup: 10, active: 16, recovery: 28,
+          qiCost: 300,
+          type: 'ult_purple_unlimited',
+        },
+        wo: {
+          name: '领域展开「无量空处」',
+          cutinTitle: '领域展开「无量空处」',
+          cutinSub: '赋予一切知觉与传达以无限的宇宙',
+          startup: 8, active: 14, recovery: 16,
+          qiCost: 300,
+          type: 'domain_void_full',
+        },
+      },
+    },
+
+    sukuna: {
+      id: 'sukuna',
+      name: '两面宿傩',
+      awakenedName: '两面宿傩 · 平安真身',
+      enName: 'RYOMEN SUKUNA',
+      title: '史上最强诅咒之王',
+      themeColor: '#f43f5e',
+      accentColor: '#f97316',
+      speed: 5.7,
+      awakenedSpeed: 6.3,
+      jumpPower: -15.0,
+      dashSpeed: 15.4,
+      awakenedDashSpeed: 17.0,
+      maxHp: 1000,
+      winQuote: '「抬起头来，你很强。但站在顶点的是本大爷。」',
+      awakenedWinQuote: '「我一生都不会忘记你，五条悟。但这就是完美躯体的绝对压制！」',
+      transformTitle: '完全受肉 · 平安京真身',
+      transformSub: '「两对手臂与两张嘴——咒术师最完美的躯体！」',
+      moves: {
+        uLabel: 'U 解 / W+U 散射解',
+        iLabel: 'I 捌 / S+I 灶开(1气)',
+        oLabel: 'O 伏魔御厨子 / W+O 网斩(3气)',
+      },
+      awakenedMoves: {
+        uLabel: 'U 咏唱解 / W+U 神武解天雷',
+        iLabel: 'I 四手捌 / S+I 极炎灶开(1气)',
+        oLabel: 'O 真·伏魔御厨子 / W+O 世界斩(3气)',
+      },
+
+      // -------- FORM 1 (受肉形态：白底黑边和服) --------
+      attacks: {
+        j1: {
+          name: '咒王爪击',
+          startup: 4, active: 5, recovery: 9,
+          damage: 36, chip: 5, hitstun: 18, blockstun: 10,
+          kbX: 3.5, kbY: -1.6, hitstop: 4, qiGain: 11,
+          rangeX: 82, rangeY: 58, offsetY: -56,
+          canChain: 'j2',
+        },
+        j2: {
+          name: '凶恶横斩',
+          startup: 5, active: 6, recovery: 11,
+          damage: 44, chip: 6, hitstun: 22, blockstun: 12,
+          kbX: 4.8, kbY: -2.2, hitstop: 5, qiGain: 13,
+          rangeX: 90, rangeY: 64, offsetY: -58,
+          canChain: 'j3',
+        },
+        j3: {
+          name: '黑红崩拳斩',
+          startup: 7, active: 7, recovery: 17,
+          damage: 68, chip: 10, hitstun: 32, blockstun: 16,
+          kbX: 12.2, kbY: -6.4, hitstop: 9, qiGain: 18,
+          rangeX: 102, rangeY: 70, offsetY: -60,
+          blackFlashChance: 0.26,
+          heavy: true,
+        },
+        wj: {
+          name: '逆斩挑空',
+          startup: 6, active: 8, recovery: 15,
+          damage: 56, chip: 8, hitstun: 30, blockstun: 12,
+          kbX: 3.8, kbY: -12.4, hitstop: 7, qiGain: 15,
+          rangeX: 86, rangeY: 100, offsetY: -80,
+          launcher: true,
+        },
+        airJ: {
+          name: '空中十字斩',
+          startup: 5, active: 8, recovery: 11,
+          damage: 47, chip: 7, hitstun: 22, blockstun: 11,
+          kbX: 6.5, kbY: 4.8, hitstop: 5, qiGain: 12,
+          rangeX: 86, rangeY: 66, offsetY: -46,
+        },
+        u: {
+          name: '斩击「解」',
+          startup: 10, active: 6, recovery: 15,
+          cooldown: 52, qiCost: 0, qiGain: 12,
+          type: 'projectile_dismantle',
+        },
+        wu: {
+          name: '对空散射「解」',
+          startup: 10, active: 6, recovery: 16,
+          cooldown: 62, qiCost: 0, qiGain: 12,
+          type: 'projectile_dismantle_air',
+        },
+        i: {
+          name: '斩击「捌」',
+          startup: 10, active: 14, recovery: 17,
+          cooldown: 45, qiCost: 100,
+          type: 'rush_cleave',
+        },
+        si: {
+          name: '灶「开」',
+          startup: 16, active: 8, recovery: 20,
+          cooldown: 55, qiCost: 100,
+          type: 'projectile_fuga',
+        },
+        o: {
+          name: '领域展开「伏魔御厨子」',
+          cutinTitle: '领域展开「伏魔御厨子」',
+          cutinSub: '无封闭外壳的神技 · 绝命斩击之雨',
+          startup: 8, active: 16, recovery: 18,
+          qiCost: 300,
+          type: 'domain_shrine',
+        },
+        wo: {
+          name: '解·巨型斩击网',
+          cutinTitle: '解 · 绝命斩击网',
+          cutinSub: '无处可逃的致命空间切割网格',
+          startup: 9, active: 14, recovery: 22,
+          qiCost: 300,
+          type: 'ult_dismantle_net',
+        },
+      },
+
+      // -------- FORM 2 (平安京完全体真身：四手双面·咒具神武解·世界斩!) --------
+      awakenedAttacks: {
+        j1: {
+          name: '四手狂岚爪',
+          startup: 4, active: 5, recovery: 8,
+          damage: 42, chip: 6, hitstun: 20, blockstun: 11,
+          kbX: 3.4, kbY: -1.8, hitstop: 4, qiGain: 13,
+          rangeX: 90, rangeY: 64, offsetY: -60,
+          canChain: 'j2',
+        },
+        j2: {
+          name: '双腕交错重斩',
+          startup: 4, active: 6, recovery: 9,
+          damage: 52, chip: 8, hitstun: 24, blockstun: 13,
+          kbX: 5.0, kbY: -2.4, hitstop: 5, qiGain: 15,
+          rangeX: 98, rangeY: 70, offsetY: -62,
+          canChain: 'j3',
+        },
+        j3: {
+          name: '四手崩灭·黑闪斩',
+          startup: 6, active: 7, recovery: 15,
+          damage: 82, chip: 14, hitstun: 36, blockstun: 18,
+          kbX: 13.8, kbY: -7.2, hitstop: 10, qiGain: 20,
+          rangeX: 112, rangeY: 76, offsetY: -64,
+          blackFlashChance: 0.45,
+          heavy: true,
+        },
+        wj: {
+          name: '四手逆天裂斩',
+          startup: 5, active: 8, recovery: 14,
+          damage: 66, chip: 10, hitstun: 32, blockstun: 14,
+          kbX: 4.2, kbY: -13.2, hitstop: 7, qiGain: 16,
+          rangeX: 92, rangeY: 108, offsetY: -84,
+          launcher: true,
+        },
+        airJ: {
+          name: '空中四手裂空斩',
+          startup: 4, active: 8, recovery: 10,
+          damage: 56, chip: 9, hitstun: 24, blockstun: 12,
+          kbX: 7.4, kbY: 5.4, hitstop: 6, qiGain: 14,
+          rangeX: 94, rangeY: 72, offsetY: -50,
+        },
+        u: {
+          name: '咏唱强化「解」',
+          startup: 9, active: 6, recovery: 14,
+          cooldown: 48, qiCost: 0, qiGain: 14,
+          type: 'projectile_dismantle_chant',
+        },
+        wu: {
+          name: '咒具「神武解」·天雷',
+          startup: 11, active: 8, recovery: 15,
+          cooldown: 68, qiCost: 0, qiGain: 15,
+          type: 'kamutoke_lightning',
+        },
+        i: {
+          name: '四手「捌」·绝命撕裂',
+          startup: 9, active: 15, recovery: 15,
+          cooldown: 42, qiCost: 100,
+          type: 'rush_cleave_max',
+        },
+        si: {
+          name: '灶「开」·热压大爆炎',
+          startup: 15, active: 8, recovery: 18,
+          cooldown: 52, qiCost: 100,
+          type: 'projectile_fuga_max',
+        },
+        o: {
+          name: '真·领域展开「伏魔御厨子」',
+          cutinTitle: '真·领域展开「伏魔御厨子」',
+          cutinSub: '双面咒王完全结印 · 斩尽万物后燃尽一切',
+          startup: 8, active: 16, recovery: 16,
+          qiCost: 300,
+          type: 'domain_shrine_full',
+        },
+        wo: {
+          name: '扩展术式「世界斩」',
+          cutinTitle: '斩断世界之斩击',
+          cutinSub: '龙鳞 · 反发 · 成双之流星',
+          startup: 9, active: 14, recovery: 22,
+          qiCost: 300,
+          type: 'ult_world_slash',
+        },
+      },
+    },
+  };
+})(window.JJK);
